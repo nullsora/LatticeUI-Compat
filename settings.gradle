@@ -1,0 +1,19 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.neoforged.net/releases' }
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'latticeui-compat'
+
+// Build against the current sibling sources, including unpublished local changes.
+includeBuild('../latticeui-1.21.1') {
+    dependencySubstitution {
+        substitute module('com.nullsora.latticeui:latticeui-1.21.1') using project(':')
+    }
+}
