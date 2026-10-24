@@ -1,3 +1,11 @@
+import groovy.json.JsonOutput
+import net.neoforged.gradle.userdev.runtime.tasks.ClasspathSerializer
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
+
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
 plugins {
     id 'java-library'
     id 'maven-publish'
@@ -24,6 +32,38 @@ repositories {
     maven {
         name = 'Kotlin For Forge'
         url = 'https://thedarkcolour.github.io/KotlinForForge/'
+        content { includeGroup 'thedarkcolour' }
+    }
+    maven {
+        name = 'Curios'
+        url = 'https://maven.theillusivec4.top/'
+        content { includeGroup 'top.theillusivec4.curios' }
+    }
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+    maven {
+        name = 'Wintercogs'
+        url = 'https://maven.wintercogs.com/releases'
+        content {
+            includeGroup 'com.wintercogs.beyonddimensions'
+            includeGroup 'dev.compixel'
+        }
+    }
+    maven {
+        name = 'JEI'
+        url = 'https://maven.blamejared.com/'
+        content {
+            includeGroup 'mezz.jei'
+            includeGroup 'net.mezzdev.config'
+        }
+    }
+    maven {
+        name = 'TinyPinyin'
+        url = 'https://maven.aliyun.com/repository/public/'
+        content { includeModule 'com.github.promeg', 'tinypinyin' }
     }
 }
 
@@ -32,6 +72,9 @@ base {
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+// A dedicated development world for one full-set boot check, never a user's server world.
+def compatLoadCheck = providers.gradleProperty('compat_load_check').orElse('false').get() == 'true'
 
 runs {
     configureEach {
@@ -51,6 +94,10 @@ runs {
     server {
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         argument '--nogui'
+        if (compatLoadCheck) {
+            workingDirectory project.layout.projectDirectory.dir('run/loadcheck')
+            systemProperty 'terminal.jline', 'false'
+        }
     }
 
     gameTestServer {
@@ -62,8 +109,40 @@ runs {
     }
 }
 
+// The server queues this command, then handles it on its first tick after initServer.
+// Check the actual log for Done and mod identities; a zero exit alone is not a pass.
+// This explicit smoke run uses --no-configuration-cache because of the stdin stream.
+tasks.withType(JavaExec).configureEach {
+    if (name == 'runServer' && compatLoadCheck) {
+        dependsOn 'writeCompatRuntimeArtifacts'
+        standardInput = new ByteArrayInputStream('stop\n'.getBytes('UTF-8'))
+    }
+}
+
 configurations {
-    runtimeClasspath.extendsFrom localRuntime
+    compatMods {
+        canBeResolved = false
+        canBeConsumed = false
+    }
+    compileOnly.extendsFrom compatMods
+    localRuntime.extendsFrom compatMods
+    runtimeClasspath {
+        extendsFrom localRuntime
+        // Compixel's standard runtime already supplies these annotation classes.
+        // Keep the standalone jar on the compiler path, not on the game module path.
+        exclude group: 'org.jetbrains', module: 'annotations'
+    }
+}
+
+// NeoGradle builds its legacy Minecraft classpath from a separate detached configuration,
+// so the runtimeClasspath exclusion alone does not remove the duplicate module there.
+// Configure after NeoGradle has supplied the task's original inputs; never edit a jar or
+// the generated classpath file by hand. Compiler configurations retain annotations.
+afterEvaluate {
+    tasks.withType(ClasspathSerializer).configureEach {
+        def originalInputs = objects.fileCollection().from(new ArrayList(inputFiles.from))
+        inputFiles.setFrom(originalInputs.filter { it.name != 'annotations-24.1.0.jar' })
+    }
 }
 
 dependencies {
@@ -71,6 +150,26 @@ dependencies {
     implementation "thedarkcolour:kotlinforforge-neoforge:${kff_version}"
     // settings.gradle substitutes the sibling source build, never a stale build/libs jar.
     implementation "com.nullsora.latticeui:latticeui-1.21.1:${latticeui_version}"
+
+    // Development-only targets: available for compilation and normal client/server runs,
+    // but neither bundled in our jar nor exported as mandatory published dependencies.
+    compatMods("top.theillusivec4.curios:curios-neoforge:${curios_version}") { transitive = false }
+    compatMods("maven.modrinth:sophisticated-backpacks:${sb_modrinth_version_id}") { transitive = false }
+    compatMods("maven.modrinth:sophisticated-core:${sc_modrinth_version_id}") { transitive = false }
+    compatMods("com.wintercogs.beyonddimensions:beyonddimensions-1.21.1-neoforge:${beyonddimensions_version}") { transitive = false }
+    // This is the ordinary Maven thin mod plus its single standard runtime, not with-kotlin.
+    compatMods "dev.compixel:compixel-neoforge-1.21.1:${compixel_version}"
+    compatMods("mezz.jei:jei-1.21.1-neoforge:${jei_version}") { transitive = false }
+    // Fix BD's dynamic [2.0.3,) development library to the version embedded in its release.
+    // Its POM also supplies org.ahocorasick:ahocorasick:0.3.0.
+    localRuntime 'com.github.promeg:tinypinyin:2.0.3'
+}
+
+tasks.register('writeCompatRuntimeArtifacts', WriteCompatRuntimeArtifacts) {
+    group = 'verification'
+    description = 'Records the actual development runtime jars, hashes and mod metadata without modifying them.'
+    artifacts.from(configurations.runtimeClasspath, tasks.named('jar', Jar).flatMap { it.archiveFile })
+    reportFile.set(layout.buildDirectory.file('reports/compatibility/runtime-artifacts.json'))
 }
 
 
@@ -114,5 +213,49 @@ idea {
     module {
         downloadSources = true
         downloadJavadoc = true
+    }
+}
+
+abstract class WriteCompatRuntimeArtifacts extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getArtifacts()
+
+    @OutputFile
+    abstract RegularFileProperty getReportFile()
+
+    @TaskAction
+    void writeReport() {
+        def records = artifacts.files.sort { it.absolutePath }.collect { artifact ->
+            if (!artifact.isFile()) {
+                throw new GradleException("Expected a runtime artifact file: ${artifact}")
+            }
+            def digest = MessageDigest.getInstance('SHA-256')
+            artifact.withInputStream { stream ->
+                byte[] buffer = new byte[8192]
+                int count
+                while ((count = stream.read(buffer)) != -1) {
+                    digest.update(buffer, 0, count)
+                }
+            }
+            def record = [file: artifact.absolutePath, size: artifact.length(), sha256: digest.digest().encodeHex().toString()]
+            if (artifact.name.endsWith('.jar')) {
+                new ZipFile(artifact).withCloseable { jar ->
+                    def metadata = [:]
+                    ['META-INF/neoforge.mods.toml', 'META-INF/mods.toml', 'META-INF/jarjar/metadata.json'].each { path ->
+                        def entry = jar.getEntry(path)
+                        if (entry != null) {
+                            metadata[path] = jar.getInputStream(entry).withCloseable { it.getText('UTF-8') }
+                        }
+                    }
+                    record.metadata = metadata
+                }
+            }
+            record
+        }
+        def report = reportFile.get().asFile
+        report.parentFile.mkdirs()
+        report.setText(JsonOutput.prettyPrint(JsonOutput.toJson([schemaVersion: 1, artifacts: records])) + '\n', 'UTF-8')
+        logger.lifecycle("Recorded ${records.size()} runtime artifacts in ${report}")
     }
 }

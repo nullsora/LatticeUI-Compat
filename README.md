@@ -19,6 +19,10 @@ LatticeUI/
 
 `settings.gradle` 将 `com.nullsora.latticeui:latticeui-1.21.1:1.0.0` 替换为同级本体源码工程。本体源码的最新编译输出参与依赖解析，**不直接引用历史 `build/libs` jar，也不把本体打进附属 jar**。开发阶段 API 尚在共同演进；相同 `1.0.0` 版本号不代表任意本体快照之间兼容。发布元数据要求本体 `1.0.0`，实际支持组合另记。
 
+开发客户端和专服默认同时装载以下固定候选（不代表适配功能已实现）：Curios **9.5.1+1.21.1**、SB **1.21.1-3.26.13.2214**＋SC **1.21.1-1.5.16.2422**、BD **0.8.0**、CompixelUI **0.1.12**、JEI **19.69.0.456**（beta）。确切仓库、文件 hash、其他 JEI 候选及端侧约束见[发行输入研究](docs/research/compat-release-inputs-20261023.md)。
+
+这些模组使用 `compatMods` 配置，进入 `compileOnly` 和开发 `localRuntime`，不打入发布 jar，也不作为发布 POM 或模组元数据中的强制目标依赖。CompixelUI 使用普通 Maven 薄包＋唯一的 `compixel-runtime-standard:1.0.0`，不是玩家胖包和 Maven runtime 叠装，更不是 with-kotlin。BD 开发库固定 TinyPinyin **2.0.3** 及其 ahocorasick **0.3.0** 依赖，避免上游动态范围漂移。
+
 ## 构建与运行
 
 本机使用 Windows PowerShell，沿用 `D:\Temp\gradle` 缓存，不与其他 Gradle 验证并发执行。
@@ -29,6 +33,8 @@ LatticeUI/
 .\gradlew.bat runClient
 .\gradlew.bat runServer
 ```
+
+依赖和开发产物已缓存时，建议使用 `.\gradlew.bat runClient --offline --no-daemon --console=plain`，避免启动配置阶段在线刷新 Mojang 清单；首次缺缓存则联网并按需附加下述代理参数。下载失败之后出现 `client run type` 错误可能只是 NeoForge 初始化失败的连带现象，不要直接删除或重写 run 配置。
 
 客户端与服务端的开发目录分别是 `run/client`、`run/server`。首次启动服务端需由使用者阅读并接受 [Minecraft EULA](https://aka.ms/MinecraftEULA)。真实客户端与双客户端验收由用户自主操作。
 
@@ -42,6 +48,26 @@ LatticeUI/
 
 产物为 `build/libs/latticeui_compat-1.0.0.jar`。正式安装时仍需分别安装本体、NeoForge 版 KFF，以及需要接入的目标模组；不要重复叠装普通包与 `with-kotlin` 包。
 
+## 装载预检
+
+本轮按用户选择只验证所有首批目标、本体与附属的**一个全量组合**，不建立拆分装载矩阵；遇失败才按日志定向隔离。发行包与加载证据见[装载验证记录](docs/verification/issue-01-mod-loading.md)，不能将全量组合成功写成所有缺目标组合都已通过。
+
+此固定开发组合已通过专服启动，2026-10-24 用户自主客户端重试正常、日志确认进入世界并正常退出，issue 01 已按用户确认结案。Compixel standard runtime 自带 JetBrains annotations，开发环境若同时带独立 `annotations-24.1.0.jar` 会产生 JPMS 分裂包；当前仅从游戏 runtime 及 NeoGradle 独立生成的 Minecraft legacy classpath 去除重复项，编译依赖仍保留，未裁剪或重打任何上游 jar。该配置针对当前固定基线，不承诺未来版本自动兼容。
+
+`writeCompatRuntimeArtifacts` 会记录实际解析到的 runtime jar 路径、SHA-256、模组及 JarJar 元数据，输出到 `build/reports/compatibility/runtime-artifacts.json`，不修改第三方文件：
+
+```powershell
+.\gradlew.bat writeCompatRuntimeArtifacts
+```
+
+专服快速装载检查使用单独的 `run/loadcheck` 开发世界，需先由使用者确认 EULA 并准备该目录的 `eula.txt`。本机的此目录仅绑定回环地址和随机端口，不占用已有服务器；这些本机运行文件不提交。命令会在真正启动后通过服务器控制台执行 `stop`，不使用空 GameTest 冒充加载通过：
+
+```powershell
+.\gradlew.bat runServer -Pcompat_load_check=true --no-configuration-cache
+```
+
+这个显式检查使用控制台输入流，因此禁用该次 configuration cache；普通编译／构建仍保留缓存。必须读取本次 `run/loadcheck/logs/latest.log` 中的 Mod List、`Done` 和正常停止记录，不能仅凭退出码或旧日志判断通过。若需要联网，临时附加上面的代理参数。
+
 ## CI
 
 工作流会并排检出附属和 `nullsora/LatticeUI` 本体源码，再构建附属。仓库变量 `LATTICEUI_SOURCE_REF` 可指定本体提交／分支，未设置时使用 `main`；应固定为实际验证过且远端可访问的提交。本体为私有仓库时，需由维护者提供只读 secret `LATTICEUI_SOURCE_TOKEN`，默认工作流 token 通常不能读取另一个私有仓库。
@@ -54,6 +80,6 @@ LatticeUI/
 - [NeoForge／KFF 版本依据](docs/research/neoforge-kff-preflight-20261022.md)。
 - [本轮配置验证](docs/verification/issue-01-project-configuration.md)。
 
-各目标的发行 jar、Kotlin provider 组合、可选加载和真实客户端／独服证据仍属于 issue 01 后续预检，不因工程可编译就自动结案。
+目标发行包、provider、专服及用户自主客户端证据已在装载记录中分项保存；issue 01 于 2026-10-24 结案。其他 JEI 版本、Compixel 玩家胖包、缺目标组合、完整 GUI／物品交互及尚未实现的适配功能不在当前运行通过声明内。
 
 模板许可保留在 `TEMPLATE_LICENSE.txt`；模组许可证为 `All Rights Reserved`。Mojang 映射名遵守其[独立许可](https://github.com/NeoForged/NeoForm/blob/main/Mojang.md)。
