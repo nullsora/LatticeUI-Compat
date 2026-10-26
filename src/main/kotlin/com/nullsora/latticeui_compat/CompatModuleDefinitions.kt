@@ -1,0 +1,36 @@
+package com.nullsora.latticeui_compat
+
+import com.nullsora.latticeui.api.FootprintSpec
+import com.nullsora.latticeui.api.InstancePolicy
+import com.nullsora.latticeui.api.ModuleDefinition
+import com.nullsora.latticeui.api.SettingSharing
+import com.nullsora.latticeui.api.SettingsSchema
+import com.nullsora.latticeui.api.StringSetting
+import com.nullsora.latticeui.layout.LayoutKind
+import com.nullsora.latticeui.layout.ModuleGridSize
+
+/** Common display declarations contain no optional-target or Minecraft client types. */
+object CompatModuleDefinitions {
+    val jeiQuery = StringSetting("query", "", 1024, SettingSharing.SHARED_DISPLAY)
+
+    val jeiBrowser = ModuleDefinition(
+        id = "latticeui_compat:jei_browser",
+        titleTranslationKey = "screen.latticeui_compat.module.jei_browser",
+        contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
+        instances = InstancePolicy.MULTIPLE,
+        footprint = FootprintSpec.Resizable(
+            ModuleGridSize(8, 8), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 16),
+        ),
+        settings = SettingsSchema(1, listOf(jeiQuery)),
+    )
+
+    val curiosEquipment = ModuleDefinition(
+        id = "latticeui_compat:curios_equipment",
+        titleTranslationKey = "screen.latticeui_compat.module.curios_equipment",
+        contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
+        instances = InstancePolicy.SINGLE,
+        footprint = FootprintSpec.Resizable(
+            ModuleGridSize(18, 22), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 22),
+        ),
+    )
+}

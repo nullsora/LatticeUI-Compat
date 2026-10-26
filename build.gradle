@@ -27,6 +27,24 @@ sourceSets.main.resources {
     exclude("src/generated/**/.cache")
 }
 
+// Integration fixtures run only on the development GameTest server, never in the mod jar.
+sourceSets {
+    gameTest {
+        java.srcDir 'src/gameTest/java'
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+kotlin {
+    sourceSets.named('gameTest') {
+        kotlin.srcDir 'src/gameTest/kotlin'
+    }
+    target.compilations.named('gameTest') {
+        associateWith(target.compilations.getByName('main'))
+    }
+}
+
 repositories {
     mavenCentral()
     maven {
@@ -102,6 +120,7 @@ runs {
 
     gameTestServer {
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        modSource project.sourceSets.gameTest
     }
 
     data {
@@ -120,6 +139,14 @@ tasks.withType(JavaExec).configureEach {
 }
 
 configurations {
+    gameTestImplementation.extendsFrom implementation
+    gameTestCompileOnly.extendsFrom compileOnly
+    gameTestRuntimeOnly.extendsFrom runtimeOnly
+    gameTestRuntimeClasspath {
+        extendsFrom localRuntime
+        // Use the same single annotations provider as the normal game runtime.
+        exclude group: 'org.jetbrains', module: 'annotations'
+    }
     compatMods {
         canBeResolved = false
         canBeConsumed = false
@@ -163,6 +190,17 @@ dependencies {
     // Fix BD's dynamic [2.0.3,) development library to the version embedded in its release.
     // Its POM also supplies org.ahocorasick:ahocorasick:0.3.0.
     localRuntime 'com.github.promeg:tinypinyin:2.0.3'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    // Typed UI fixtures use the same fixed target jar, not a fabricated ingredient implementation.
+    // Test dependencies are not exported or bundled in the mod publication.
+    testImplementation("mezz.jei:jei-1.21.1-neoforge:${jei_version}") { transitive = false }
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    failOnNoDiscoveredTests = true
+    testLogging.events 'failed', 'skipped'
 }
 
 tasks.register('writeCompatRuntimeArtifacts', WriteCompatRuntimeArtifacts) {

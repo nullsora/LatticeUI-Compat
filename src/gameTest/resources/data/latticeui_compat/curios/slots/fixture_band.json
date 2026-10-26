@@ -1,0 +1,9 @@
+{
+  "order": 0,
+  "size": 2,
+  "operation": "SET",
+  "use_native_gui": true,
+  "add_cosmetic": true,
+  "render_toggle": true,
+  "icon": "curios:slot/empty_ring_slot"
+}
