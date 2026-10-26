@@ -1,6 +1,6 @@
 # 本体20联动：JEI 浏览与 Curios 显示／渲染控制
 
-日期：2026-10-25；更新：2026-10-26。状态：**实现候选已通过最终自动化、发行检查及代码复审；真实客户端待验，未结案本体20、附属02／03或05。**
+日期：2026-10-25；更新：2026-10-26。状态：**用户实测曾在客户端装载失败；订阅器注册冲突已修复并通过回归，完整启动／功能待用户重验。未结案本体20、附属02／03或05。**
 
 ## 当前汇总
 
@@ -9,12 +9,24 @@
 - Curios provider当前 **11条真实GameTest全通过**，日志 `D:\Temp\latticeui-issue20-curios-provider-regression.log`；客户端参数／回执4项通过。后续与布局／可用性合计 **6项JUnit全通过**，日志 `D:\Temp\latticeui-issue20-curios-client-availability-green.log`。统一完整验证见后。
 - 原生视图借用既有同步数据，保留native页大小／顺序／功能与外观fallback及active/render/toggle flags；SET只设显式期望renders并走上游同步。异常可返回mayHaveApplied／refreshRequired，不重试；没有Slot取放、库存复制协议或材料源。
 - 历史分片记录见下；其中“待GREEN／未实现”是当时状态，当前以本节为准。独立查询的正式运行支持名单仍为空，真实客户端由用户自主验收。
-- 最终统一验证已退出0：**16 JUnit全通过、11 required GameTest全通过**，日志 `D:\Temp\latticeui-issue20-compat-final-full-check.log`；在本体第二轮修复后实际重跑，不沿用修复前结果。固定12-mod全量专服再次取得Done并正常停止，日志 `D:\Temp\latticeui-issue20-compat-final-server-loadcheck.log`。
+- 客户端注册修复后统一验证退出0：**17 JUnit全通过、11 required GameTest全通过**，日志 `D:\Temp\latticeui-issue20-client-subscriber-full-check.log`；新增真实EventBus注册回归，未沿用旧16项结果。固定12-mod全量专服再次Done并正常停止，日志 `D:\Temp\latticeui-issue20-client-subscriber-server-loadcheck.log`。这些仍不证明完整客户端启动通过。
 - 发行jar／POM／common API及附属public边界审计再次通过，未打包目标库或测试输出；缺目标组合仍未实测。本体一次广度复审接受的两个输入BLOCKER已在两轮原代理定向核验后收敛，见[本体复审记录](../../../latticeui-1.21.1/docs/verification/issue-20-implementation-review.md)。
 - 真实客户端操作步骤另见[自主验收清单](issue-20-client-checklist.md)，未执行项保持未验。
 - 历史保留：修复前`compat-full-check.log`及第一轮后`compat-post-review-full-check.log`均为16 JUnit／11 GameTest通过；第一轮成功后仍发现无焦点捕获取消通知漏测，未据此放行。早期专服Gradle退出0后附加PowerShell检查regex转义失败，后续只读核对原日志通过；首轮只读mod清单解析误包含表头的检查失败也已纠正，未重跑服务端冒充新证据。最终验证日志独立保留，不覆盖这些历史。
 
-## 最终验证与产物
+## 客户端实测装载崩溃与修复
+
+### C20-R01：Kotlin object订阅器被错误编译为静态方法
+
+- **原始证据**：用户的 `crash-2026-10-26_21.46.39-fml.txt`。KFF 5.12.0按`CompatClientIntegrations`单例注册，真实EventBus 8.0.5在`:124`拒绝`setup(FMLClientSetupEvent)`为static，报告`Expected @SubscribeEvent method ... to NOT be static because register() was called with an instance type`。这是实际客户端装载失败，不是环境猜测；此前专服按Dist过滤跳过该类，已有浏览fixture也不经过此注册边界，形成测试缺口。
+- **裁定**：新增真实客户端 **BLOCKER → 代码层已修复，客户端待重验**。用户确认新增测试seam为“实际生产单例→真实NeoForge EventBus注册”，不启动GUI。无窗口RED取得同一完整异常，1 discovered／1 failed；只移除订阅函数的`@JvmStatic`后，同一测试GREEN 1／1，未删除订阅或改变CLIENT／MOD过滤、`enqueueWork`时序。
+- **回归**：`CompatClientEventRegistrationTest`还验证真实`FMLClientSetupEvent`订阅存在，不能通过删订阅掩盖错误。日志 `D:\Temp\latticeui-issue20-client-subscriber-{red,green}.log`；RED／GREEN XML与冻结源码保存在 `/tmp/opencode/latticeui-issue20-client-subscriber-20261026/`。未增加依赖、未修改上游包或本体代码。
+- **补充定向核验**：原1次广度＋2轮定向的历史及预算保持不变。因用户给出新真实装载证据，主代理重新评估，仅复用原Spec代理 `ses_e8902cbd9ffe048ozS5XgO4CfB` 对本条修复作补充定向核验，不新增代理或广度扫描。结论：对象注册模式匹配、订阅与时序未丢失、残留／新增阻塞0；主代理接受代码修复。此核验不证明完整KFF客户端启动或setup工作已执行。
+- **完整验证**：沿原完整命令实际重跑，17 JUnit／11 required GameTest全通过，退出0；固定全量专服再次核对12个mod身份、localhost随机端口、Done和正常停止。发行jar／POM／common API与public引用审计通过。本体jar未变化，本轮不把旧本体362项结果重计为新执行。
+- **最新附属产物**：`build/libs/latticeui_compat-1.0.0.jar`，176,246 bytes；SHA-256 `8d103be2c83a4af43b6011a426d951c213f5ef9dbf1dca810e3c88741677fa5b`。配套本体仍为下节的`f0c2930b…`；runtime artifacts与实际jar匹配。
+- **仍待用户执行**：重新启动实际客户端，确认不再出现本次注册异常，再继续原[客户端清单](issue-20-client-checklist.md)。没有把失败启动追认为成功，也不以EventBus回归或专服通过代替GUI／引擎／网络验收。
+
+## 原候选完整验证与产物（d33385d，历史）
 
 - Windows串行命令：`clean build test --rerun runGameTestServer writeCompatRuntimeArtifacts generatePomFileForMavenJavaPublication --offline --no-daemon --console=plain`。JUnit为16 discovered／16 passed／0 failures/errors/skipped，GameTest有完整11项结束及全部required通过标记，实际退出0。
 - 固定全量专服用 `runServer -Pcompat_load_check=true --no-configuration-cache --offline --no-daemon --console=plain`：localhost随机端口、12个正确mod身份、Done与正常停止均已核对，实际退出0。不是缺目标矩阵或图形客户端功能证据。

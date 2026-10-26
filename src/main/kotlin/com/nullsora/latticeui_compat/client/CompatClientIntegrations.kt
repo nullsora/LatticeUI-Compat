@@ -19,7 +19,7 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent
 object CompatClientIntegrations {
     private val logger = LogUtils.getLogger()
 
-    @JvmStatic
+    // Kotlin For Forge registers an object subscriber by INSTANCE, so this must stay non-static.
     @SubscribeEvent
     fun setup(event: FMLClientSetupEvent) {
         // All common constructors/definitions finish before this main-thread setup work.
