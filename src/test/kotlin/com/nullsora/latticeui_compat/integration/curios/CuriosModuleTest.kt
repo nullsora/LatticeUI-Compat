@@ -200,7 +200,8 @@ class CuriosModuleTest {
             override fun <P : Any, R : Any> submit(command: CommandDefinition<P, R>, parameters: P, result: (CommandFinal<R>) -> Unit): CommandSubmission =
                 error("A display switch must not submit game or inventory commands")
         }
-        override fun snapshot() = ModuleClientSnapshot(162, 198, LayoutMode.USE, settings.snapshot()!!, 0L, ModuleFocus.NONE, 1L)
+        override fun snapshot() = ModuleClientSnapshot(162, 198, LayoutMode.USE, settings.snapshot()!!, 0L, ModuleFocus.NONE, 1L,
+            CompatModuleDefinitions.curiosEquipment.defaultVariantId)
         override fun invalidateContent() = true
         override fun openNativePage(open: Runnable): PageOpenResult = error("The display switch must not open a native menu")
     }

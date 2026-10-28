@@ -15,6 +15,8 @@ data class JeiBrowserView(
     val cells: List<JeiBrowserCell> = emptyList(),
     val textStart: Int = 0,
     val unsaved: Boolean = false,
+    val layout: JeiBrowserLayout? = null,
+    val navigationPressed: Int? = null,
 )
 
 data class JeiBrowserCell(val index: Int, val x: Int, val y: Int, val width: Int, val height: Int)

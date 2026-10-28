@@ -1,5 +1,10 @@
 {
+  "screen.latticeui_compat.module_tab": "附属",
   "screen.latticeui_compat.module.jei_browser": "JEI 浏览",
+  "screen.latticeui_compat.jei_browser.variant.compact_top": "紧凑顶部搜索栏",
+  "screen.latticeui_compat.jei_browser.variant.compact_bottom": "紧凑底部搜索栏",
+  "screen.latticeui_compat.jei_browser.variant.roomy_top": "宽松顶部搜索栏",
+  "screen.latticeui_compat.jei_browser.variant.roomy_bottom": "宽松底部搜索栏",
   "screen.latticeui_compat.module.curios_equipment": "Curios 饰品",
   "screen.latticeui_compat.curios.functional": "功能视图",
   "screen.latticeui_compat.curios.cosmetic": "外观视图",

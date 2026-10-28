@@ -1,6 +1,7 @@
 package com.nullsora.latticeui_compat
 
 import com.nullsora.latticeui.api.FootprintSpec
+import com.nullsora.latticeui.api.DisplayVariant
 import com.nullsora.latticeui.api.InstancePolicy
 import com.nullsora.latticeui.api.ModuleDefinition
 import com.nullsora.latticeui.api.SettingSharing
@@ -18,9 +19,11 @@ object CompatModuleDefinitions {
         titleTranslationKey = "screen.latticeui_compat.module.jei_browser",
         contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
         instances = InstancePolicy.MULTIPLE,
-        footprint = FootprintSpec.Resizable(
-            ModuleGridSize(8, 8), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 16),
-        ),
+        variants = listOf("compact_top", "compact_bottom", "roomy_top", "roomy_bottom").map { id ->
+            DisplayVariant(id, "screen.latticeui_compat.jei_browser.variant.$id", FootprintSpec.Resizable(
+                ModuleGridSize(8, 8), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 16),
+            ))
+        },
         settings = SettingsSchema(1, listOf(jeiQuery)),
     )
 
@@ -29,8 +32,8 @@ object CompatModuleDefinitions {
         titleTranslationKey = "screen.latticeui_compat.module.curios_equipment",
         contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
         instances = InstancePolicy.SINGLE,
-        footprint = FootprintSpec.Resizable(
+        variants = listOf(DisplayVariant("default", "screen.latticeui_compat.module.curios_equipment", FootprintSpec.Resizable(
             ModuleGridSize(18, 22), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 22),
-        ),
+        ))),
     )
 }

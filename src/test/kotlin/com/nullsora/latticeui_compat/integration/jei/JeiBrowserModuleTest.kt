@@ -25,6 +25,10 @@ import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import mezz.jei.api.ingredients.IIngredientType
 import mezz.jei.api.ingredients.ITypedIngredient
 import mezz.jei.common.ingredients.TypedIngredient
+import com.mojang.blaze3d.platform.InputConstants
+import net.minecraft.client.KeyMapping
+import net.neoforged.neoforge.client.settings.KeyConflictContext
+import net.neoforged.neoforge.client.settings.KeyModifier
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -69,11 +73,11 @@ class JeiBrowserModuleTest {
             firstContext.tick(first, 11)
             secondContext.tick(second, 11)
             first.input(ModuleInput.KeyPressed(257, 0, 0)) // GLFW Enter key code, no native GLFW call.
+            firstContext.focus(first, ModuleFocus.NONE) // Local editor fixture delivers the host's confirmation; real routing has its own test.
             assertEquals(firstRaw, firstContext.committedQuery(), "Enter must commit the first instance's original text")
             assertEquals("", secondContext.committedQuery(), "Enter in the first instance must not write another instance's settings")
 
             // Real hosts have one text owner: transfer it only after the first Enter commit.
-            firstContext.focus(first, ModuleFocus.NONE)
             secondContext.focus(second, ModuleFocus.TEXT)
             val requestsBeforeSecondDraft = queries.requests.size
             secondRaw.forEach { second.input(ModuleInput.CharacterTyped(it, 0)) }
@@ -245,19 +249,25 @@ class JeiBrowserModuleTest {
             host.tick(module, 41)
             assertEquals("Z ", queries.requests.last().rawText)
             module.input(ModuleInput.KeyPressed(257, 0, 0))
+            host.focus(module, ModuleFocus.NONE)
             assertEquals("", host.committedQuery())
             assertEquals("Z ", module.view().query)
             assertTrue(module.view().saveError?.contains("SAVE_FAILED") == true, "Failed persistence must be visible, not silently declared saved")
             fail = false
+            host.focus(module, ModuleFocus.TEXT)
             module.input(ModuleInput.KeyPressed(257, 0, 0))
+            host.focus(module, ModuleFocus.NONE)
             assertEquals("Z ", host.committedQuery())
             assertEquals(null, module.view().saveError)
+            host.focus(module, ModuleFocus.TEXT)
             fail = true
             module.input(ModuleInput.CharacterTyped('Y', 0))
             module.input(ModuleInput.KeyPressed(257, 0, 0))
-            module.input(ModuleInput.KeyPressed(256, 0, 0)) // Explicitly cancel the rejected draft.
-            assertEquals("Z ", module.view().query)
-            assertEquals(null, module.view().saveError, "Reverting to the saved value must not leave a permanent failed-save state")
+            host.focus(module, ModuleFocus.NONE)
+            host.focus(module, ModuleFocus.TEXT)
+            module.input(ModuleInput.KeyPressed(256, 0, 0)) // Pinned JEI Esc is not a rollback command.
+            assertEquals("Z Y", module.view().query)
+            assertTrue(module.view().saveError != null, "Esc cannot pretend a rejected draft was saved or reverted")
         } finally { module.close(); layout.close() }
     }
 
@@ -273,16 +283,20 @@ class JeiBrowserModuleTest {
         val queries = NativeInputDirectory { false }
         val module = JeiBrowserModule.factory(queries).create(host) as JeiBrowserModule
         val painted = mutableListOf<JeiBrowserCell>()
+        val highlighted = mutableListOf<JeiBrowserCell>()
         val tooltips = mutableListOf<Triple<Int, Int, Int>>()
         val delayed = mutableListOf<(JeiBrowserTooltipSurface) -> Unit>()
+        var duringPaint: () -> Unit = {}
         val surface = object : JeiBrowserSurface {
             override val state get() = host.snapshot()
-            override val pointer = ModulePointer(30.0, 32.0)
+            override var pointer: ModulePointer? = ModulePointer(30.0, 32.0)
             override val screenMouseX = 530
             override val screenMouseY = 732
             override fun chrome(view: JeiBrowserView) = Unit
+            override fun highlight(cell: JeiBrowserCell) { highlighted += cell }
             override fun ingredient(result: QueryResult.Ready, cell: JeiBrowserCell): EntryCallResult<Unit> {
                 painted += cell
+                duringPaint()
                 return EntryCallResult.Completed(Unit)
             }
             override fun tooltip(draw: (JeiBrowserTooltipSurface) -> Unit): Boolean { delayed += draw; return true }
@@ -294,6 +308,7 @@ class JeiBrowserModuleTest {
             module.draw(surface)
             assertEquals(listOf(0, 1), painted.map { it.index }, "The typed entries must actually be drawn at native size")
             assertTrue(painted.all { it.width == 16 && it.height == 16 })
+            assertEquals(listOf(painted[1]), highlighted, "The highest-owner current pointer must highlight exactly its native-sized drawn cell")
             assertEquals(queriesBefore, queries.queryCount, "Drawing must not query the engine")
             delayed.removeAt(0)(tooltipSurface)
             assertEquals(listOf(Triple(1, 530, 732)), tooltips, "Tooltip uses the same second icon and screen coordinates, not translated local coordinates")
@@ -305,6 +320,28 @@ class JeiBrowserModuleTest {
             module.invalidated(ModuleInvalidation.INPUT_CANCELLED)
             delayed.removeAt(0)(tooltipSurface)
             assertEquals(1, tooltips.size, "Invalidation must revoke a delayed old typed target")
+            highlighted.clear()
+            host.tick(module, 52)
+            surface.pointer = null // The host reports no pointer for a covered/lower surface.
+            module.draw(surface)
+            assertTrue(highlighted.isEmpty())
+            surface.pointer = ModulePointer(30.0, 32.0)
+            host.mode = LayoutMode.EDIT
+            module.draw(surface)
+            assertTrue(highlighted.isEmpty())
+            host.mode = LayoutMode.USE
+            queries.valid = false
+            module.draw(surface)
+            assertTrue(highlighted.isEmpty())
+            queries.valid = true
+            host.tick(module, 53)
+            duringPaint = {
+                host.variantId = "compact_bottom"
+                module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
+                duringPaint = {}
+            }
+            module.draw(surface)
+            assertTrue(highlighted.isEmpty(), "A renderer callback cannot leave an old-layout highlight alive after same-bounds variant invalidation")
         } finally { module.close(); layout.close() }
     }
 
@@ -602,6 +639,229 @@ class JeiBrowserModuleTest {
         }
     }
 
+    @Test
+    fun `four variants reflow cached typed geometry and roomy navigation completes only on enabled release`() {
+        val registry = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(CompatModuleDefinitions.jeiBrowser) }.freeze()
+        val store = LayoutStore(directory.resolve("variants"), registry = registry)
+        val layout = store.open(LayoutScope.singleplayer(directory.resolve("variants-world")), LayoutKind.BACKPACK)
+        layout.resize(1400, 900); layout.setMode(LayoutMode.EDIT)
+        val id = requireNotNull(layout.addModule(requireNotNull(registry.find("latticeui_compat:jei_browser")))).instanceId
+        layout.setMode(LayoutMode.USE)
+        var opening = false
+        val host = ProviderHost(id, requireNotNull(store.settingsPort(layout, id))) { action ->
+            opening = true
+            try { action.run() } finally { opening = false }
+            PageOpenResult.NotOpened
+        }
+        val queries = NativeInputDirectory(count = 90) { opening }
+        val module = JeiBrowserModule.factory(queries, TextFixture()).create(host) as JeiBrowserModule
+        try {
+            host.tick(module, 150)
+            val count = queries.queryCount
+            for ((variant, firstY, capacity) in listOf(
+                Triple("compact_top", 25, 48), Triple("compact_bottom", 5, 48),
+                Triple("roomy_top", 45, 40), Triple("roomy_bottom", 5, 40),
+            )) {
+                host.variantId = variant
+                module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
+                val view = module.view()
+                assertEquals(firstY, view.cells.first().y, "$variant must put catalogue inside its own rows, not the old fixed top")
+                assertEquals(capacity, view.cells.size)
+                val drawn = mutableListOf<JeiBrowserCell>()
+                var chrome: JeiBrowserView? = null
+                module.draw(object : JeiBrowserSurface {
+                    override val state get() = host.snapshot()
+                    override val pointer: ModulePointer? = null
+                    override val screenMouseX = 0
+                    override val screenMouseY = 0
+                    override fun chrome(view: JeiBrowserView) { chrome = view }
+                    override fun ingredient(result: QueryResult.Ready, cell: JeiBrowserCell): EntryCallResult<Unit> { drawn += cell; return EntryCallResult.Completed(Unit) }
+                    override fun tooltip(draw: (JeiBrowserTooltipSurface) -> Unit) = false
+                })
+                assertEquals(view.cells, drawn)
+                assertEquals(view.layout, chrome?.layout, "Chrome and native painter must receive the same current layout plan")
+                val first = view.cells.first()
+                val pointer = ModulePointer(first.x + 4.0, first.y + 4.0)
+                module.input(ModuleInput.Scrolled(pointer.x, pointer.y, 0.0, -1.0, 0))
+                module.input(ModuleInput.KeyPressed(75, 77, 5, pointer))
+                assertEquals("entry$capacity", queries.opened.last().first, "Draw and input must agree on $variant capacity")
+                if (variant.startsWith("roomy")) {
+                    val navY = if (variant == "roomy_top") 12.0 else 132.0
+                    assertTrue(module.input(ModuleInput.PointerPressed(150.0, navY, 0, 0)).capturePointer)
+                    assertEquals(1, module.view().page, "Press alone must not turn a page")
+                    assertTrue(module.input(ModuleInput.PointerReleased(150.0, navY, 0, 0)).consumed)
+                    assertEquals(2, module.view().page)
+                    module.input(ModuleInput.PointerPressed(12.0, navY, 0, 0)) // Previous remains enabled on the final page.
+                    assertTrue(module.input(ModuleInput.PointerReleased(80.0, navY, 0, 0)).consumed)
+                    assertEquals(2, module.view().page, "Drag out cancels the captured navigation action")
+                    module.input(ModuleInput.PointerPressed(12.0, navY, 0, 0))
+                    module.input(ModuleInput.PointerReleased(12.0, navY, 0, 0))
+                    assertEquals(1, module.view().page, "Previous has a real release action too")
+                }
+                repeat(5) { module.input(ModuleInput.Scrolled(pointer.x, pointer.y, 0.0, 1.0, 0)) }
+                if (variant.startsWith("roomy")) {
+                    val navY = if (variant == "roomy_top") 12.0 else 132.0
+                    assertTrue(!module.input(ModuleInput.PointerPressed(12.0, navY, 0, 0)).capturePointer)
+                    module.input(ModuleInput.PointerReleased(12.0, navY, 0, 0))
+                    assertEquals(0, module.view().page, "Previous is disabled on page one")
+                }
+                val searchY = if (variant.endsWith("bottom")) { if (variant.startsWith("roomy")) 110.0 else 130.0 } else { if (variant.startsWith("roomy")) 30.0 else 10.0 }
+                assertEquals(ModuleFocusRequest.TEXT, module.input(ModuleInput.PointerPressed(8.0, searchY, 0, 0)).focus)
+                module.input(ModuleInput.PointerReleased(8.0, searchY, 0, 0))
+                assertEquals(count, queries.queryCount, "Variant reflow, navigation and input must not query or remeasure")
+                assertEquals(1, queries.dimensionCalls)
+            }
+            host.variantId = "roomy_top"
+            module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
+            repeat(2) { module.input(ModuleInput.Scrolled(12.0, 52.0, 0.0, -1.0, 0)) }
+            assertEquals(2, module.view().page)
+            host.variantId = "compact_top"
+            module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
+            assertEquals(1, module.view().page, "Same-bounds variant reflow clamps to its larger capacity, not page zero")
+            assertEquals(48, module.view().cells.first().index)
+            assertEquals(count, queries.queryCount)
+            assertEquals(162 to 144, host.snapshot().let { it.width to it.height })
+            queries.nativeWidth = 32; queries.nativeHeight = 24
+            host.tick(module, 151)
+            for (variant in listOf("compact_top", "compact_bottom", "roomy_top", "roomy_bottom")) {
+                host.variantId = variant
+                module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
+                assertEquals(if (variant.startsWith("roomy")) 12 else 16, module.view().cells.size)
+                assertTrue(module.view().cells.all { it.width == 32 && it.height == 24 })
+            }
+            host.variantId = "unknown"
+            module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
+            assertTrue(module.view().cells.isEmpty(), "Unknown variants must not impersonate compact_top")
+            assertTrue(module.view().notice?.contains("variant", ignoreCase = true) == true)
+        } finally { module.close(); layout.close() }
+    }
+
+    @Test
+    fun `focused escape preserves raw text and enter relinquishes ownership without retrying a failed save on blur`() {
+        val registry = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(CompatModuleDefinitions.jeiBrowser) }.freeze()
+        val store = LayoutStore(directory.resolve("search-keys"), registry = registry)
+        val layout = store.open(LayoutScope.singleplayer(directory.resolve("search-keys-world")), LayoutKind.BACKPACK)
+        layout.resize(1400, 900); layout.setMode(LayoutMode.EDIT)
+        val id = requireNotNull(layout.addModule(requireNotNull(registry.find("latticeui_compat:jei_browser")))).instanceId
+        layout.setMode(LayoutMode.USE)
+        val actual = requireNotNull(store.settingsPort(layout, id))
+        var attempts = 0
+        var fail = false
+        val settings = object : ModuleSettingsPort {
+            override fun snapshot() = actual.snapshot()
+            override fun submit(expectedRevision: Long, schemaVersion: Int, values: Map<String, *>): SettingsCommitResult {
+                attempts++
+                return if (fail) SettingsCommitResult.Rejected(SettingsError(SettingsFailure.SAVE_FAILED)) else actual.submit(expectedRevision, schemaVersion, values)
+            }
+        }
+        val host = ProviderHost(id, settings)
+        val queries = EmptyDirectory()
+        val module = JeiBrowserModule.factory(queries, TextFixture()).create(host) as JeiBrowserModule
+        try {
+            host.tick(module, 170); host.focus(module, ModuleFocus.TEXT)
+            "  Raw E  ".forEach { module.input(ModuleInput.CharacterTyped(it, 0)) }
+            val before = module.view()
+            val escape = module.input(ModuleInput.KeyPressed(256, 0, 0))
+            assertEquals("  Raw E  ", module.view().query, "JEI Esc only withdraws search focus; it must never roll back the draft")
+            assertEquals(before.caret, module.view().caret)
+            assertEquals(before.anchor, module.view().anchor)
+            assertTrue(escape.consumed && escape.focus == ModuleFocusRequest.CLEAR)
+            host.focus(module, ModuleFocus.NONE)
+            assertEquals(1, attempts, "The ordinary focus-loss save policy remains intact")
+            assertEquals("  Raw E  ", host.committedQuery())
+
+            host.focus(module, ModuleFocus.TEXT)
+            assertTrue(module.input(ModuleInput.KeyPressed(69, 18, 0)).consumed)
+            module.input(ModuleInput.CharacterTyped('e', 0))
+            fail = true
+            val enter = module.input(ModuleInput.KeyPressed(257, 0, 0))
+            assertEquals(ModuleFocusRequest.CLEAR, enter.focus)
+            host.focus(module, ModuleFocus.NONE)
+            assertTrue(!module.view().textFocused)
+            assertEquals(2, attempts)
+            host.focus(module, ModuleFocus.NONE)
+            assertEquals(2, attempts, "The host's subsequent blur must not automatically retry the failed Enter save")
+            assertEquals("  Raw E  e", module.view().query)
+            assertTrue(module.view().saveError != null)
+            host.tick(module, 171)
+            assertEquals("  Raw E  e", queries.requests.last().rawText)
+        } finally { module.close(); layout.close() }
+    }
+
+    @Test
+    fun `clear follows the unique public live binding with local hover capture and platform modifiers`() {
+        val registry = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(CompatModuleDefinitions.jeiBrowser) }.freeze()
+        val store = LayoutStore(directory.resolve("clear"), registry = registry)
+        val layout = store.open(LayoutScope.singleplayer(directory.resolve("clear-world")), LayoutKind.BACKPACK)
+        layout.resize(1400, 900); layout.setMode(LayoutMode.EDIT)
+        val id = requireNotNull(layout.addModule(requireNotNull(registry.find("latticeui_compat:jei_browser")))).instanceId
+        layout.setMode(LayoutMode.USE)
+        val mapping = KeyMapping("key.jei.clearSearchBar", KeyConflictContext.GUI, KeyModifier.NONE, InputConstants.Type.MOUSE, 1, "fixture")
+        var mappings = arrayOf(mapping)
+        val reader = PublicJeiClearBindingReader { mappings }
+        var mac = false
+        val host = ProviderHost(id, requireNotNull(store.settingsPort(layout, id)))
+        val module = JeiBrowserModule.factory(EmptyDirectory(), TextFixture(), reader) { mac }.create(host) as JeiBrowserModule
+        val pointer = ModulePointer(10.0, 10.0)
+        fun type() {
+            host.focus(module, ModuleFocus.TEXT)
+            module.input(ModuleInput.KeyPressed(65, 0, 2))
+            "abcdefghijklmnopqrstuv".forEach { module.input(ModuleInput.CharacterTyped(it, 0)) }
+        }
+        fun key(code: Int = 75, scan: Int = 77, mods: Int = 0, at: ModulePointer? = pointer) = module.input(ModuleInput.KeyPressed(code, scan, mods, at))
+        try {
+            host.tick(module, 190); type()
+            assertTrue(module.view().textStart > 0)
+            val original = module.view().query
+            val press = module.input(ModuleInput.PointerPressed(10.0, 10.0, 1, 0))
+            assertTrue(press.capturePointer, "The live default mouse clear must capture press rather than clear eagerly")
+            assertEquals(original, module.view().query)
+            module.input(ModuleInput.PointerDragged(150.0, 50.0, 1, 140.0, 40.0, 0))
+            assertTrue(module.input(ModuleInput.PointerReleased(150.0, 50.0, 1, 0)).consumed)
+            assertEquals(original, module.view().query)
+            module.input(ModuleInput.PointerPressed(10.0, 10.0, 1, 0))
+            val clear = module.input(ModuleInput.PointerReleased(10.0, 10.0, 1, 0))
+            assertEquals(ModuleFocusRequest.TEXT, clear.focus)
+            assertEquals("", module.view().query)
+            assertEquals(listOf(0, 0, 0), module.view().let { listOf(it.caret, it.anchor, it.textStart) })
+
+            mapping.setKeyModifierAndCode(KeyModifier.CONTROL, InputConstants.Type.KEYSYM.getOrCreate(75))
+            type(); key(mods = 2, at = null)
+            assertEquals(original, module.view().query, "Focus alone is not hover authorization")
+            key(mods = 0); assertEquals(original, module.view().query)
+            assertEquals(ModuleFocusRequest.TEXT, key(mods = 3).focus) // Required Ctrl plus extra Shift.
+            assertEquals("", module.view().query)
+            type(); mac = true
+            key(mods = 2); assertEquals(original, module.view().query, "Mac CONTROL means Command, not physical Ctrl")
+            key(mods = 8); assertEquals("", module.view().query)
+
+            mapping.setKeyModifierAndCode(KeyModifier.NONE, InputConstants.Type.SCANCODE.getOrCreate(77))
+            type(); key(code = 75, mods = 0)
+            assertEquals(original, module.view().query, "Known keycodes must not also match a scancode binding")
+            key(code = -1, mods = 16); assertEquals("", module.view().query, "Unknown keycode uses SCANCODE; CapsLock is not a required modifier")
+            type(); key(code = -1, mods = 1); assertEquals(original, module.view().query, "NONE rejects semantic Shift")
+            mapping.setKeyModifierAndCode(KeyModifier.SHIFT, InputConstants.Type.MOUSE.getOrCreate(4))
+            module.input(ModuleInput.PointerPressed(10.0, 10.0, 4, 3))
+            module.input(ModuleInput.PointerReleased(10.0, 10.0, 4, 0))
+            assertEquals("", module.view().query, "A rebound modified mouse action matches on press, not release modifiers")
+
+            for (unavailable in listOf(emptyArray(), arrayOf(mapping, mapping))) {
+                mappings = unavailable
+                type()
+                module.input(ModuleInput.PointerPressed(10.0, 10.0, 1, 0))
+                module.input(ModuleInput.PointerReleased(10.0, 10.0, 1, 0))
+                assertEquals(original, module.view().query, "Missing or ambiguous binding must not fall back to right click")
+            }
+            mappings = arrayOf(mapping)
+            mapping.setKeyModifierAndCode(KeyModifier.NONE, InputConstants.UNKNOWN)
+            assertEquals(null, reader.read())
+            assertEquals(KeyConflictContext.GUI, mapping.keyConflictContext, "Reading/matching must never rewrite the native conflict context")
+            mapping.setKeyModifierAndCode(KeyModifier.NONE, InputConstants.Type.KEYSYM.getOrCreate(256))
+            key(code = 256)
+            assertEquals(original, module.view().query, "Focused Esc takes precedence over a rebound clear key, as in pinned JEI")
+        } finally { module.close(); layout.close() }
+    }
+
     /** External host fixture uses real settings ports; no core private API or graphics context. */
     private class TextFixture : JeiBrowserText {
         private var copied = ""
@@ -625,6 +885,7 @@ class JeiBrowserModuleTest {
         private var width = 162
         private var height = 144
         var mode = LayoutMode.USE
+        var variantId: String? = "compact_top"
         var onContentInvalidated: (() -> Unit)? = null
 
         fun resize(width: Int, height: Int) { this.width = width; this.height = height }
@@ -637,6 +898,7 @@ class JeiBrowserModuleTest {
             contentRevision = contentRevision,
             focus = currentFocus,
             clientTick = clientTick,
+            variantId = variantId,
         )
 
         override fun invalidateContent(): Boolean {

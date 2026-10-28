@@ -15,6 +15,7 @@ interface JeiBrowserSurface {
     val screenMouseY: Int
     fun chrome(view: JeiBrowserView)
     fun ingredient(result: QueryResult.Ready, cell: JeiBrowserCell): EntryCallResult<Unit>
+    fun highlight(cell: JeiBrowserCell) = Unit
     fun tooltip(draw: (JeiBrowserTooltipSurface) -> Unit): Boolean
 }
 
@@ -32,33 +33,52 @@ internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, pri
     override fun chrome(view: JeiBrowserView) {
         val gui = frame.gui
         val font = Minecraft.getInstance().font
-        val right = (state.width - 54).coerceAtLeast(12).coerceAtMost(state.width - 4)
         gui.fill(0, 0, state.width, state.height, 0xE0202429.toInt())
-        gui.fill(4, 4, right, 20, if (view.textFocused) 0xFF738B9F.toInt() else 0xFF4C5860.toInt())
-        gui.fill(5, 5, right - 1, 19, 0xFF101418.toInt())
+        val plan = view.layout
+        val search = plan?.search
+        val textX = (search?.x ?: 4) + 2
+        val textY = (search?.y ?: 4) + 4
+        if (search != null && search.width > 2 && search.height > 2) {
+            gui.fill(search.x, search.y, search.right, search.bottom, if (view.textFocused) 0xFF738B9F.toInt() else 0xFF4C5860.toInt())
+            gui.fill(search.x + 1, search.y + 1, search.right - 1, search.bottom - 1, 0xFF101418.toInt())
+        }
         var end = view.textStart
         while (end < view.query.length) {
             val next = Character.offsetByCodePoints(view.query, end, 1)
-            if (font.width(view.query.substring(view.textStart, next)) > right - 10) break
+            if (font.width(view.query.substring(view.textStart, next)) > ((search?.width ?: 0) - 5).coerceAtLeast(0)) break
             end = next
         }
         val start = view.textStart
         val a = minOf(view.caret, view.anchor).coerceIn(start, end)
         val b = maxOf(view.caret, view.anchor).coerceIn(start, end)
-        if (a != b) gui.fill(6 + font.width(view.query.substring(start, a)), 6, 6 + font.width(view.query.substring(start, b)), 18, 0xFF365B85.toInt())
-        gui.drawString(font, view.query.substring(start, end), 6, 8, 0xFFE5EDF5.toInt(), false)
-        if (view.textFocused) {
-            val caret = 6 + font.width(view.query.substring(start, view.caret.coerceIn(start, end)))
-            gui.fill(caret, 6, caret + 1, 18, 0xFFE5EDF5.toInt())
+        if (search != null && search.width > 5) {
+            if (a != b) gui.fill(textX + font.width(view.query.substring(start, a)), search.y + 2, textX + font.width(view.query.substring(start, b)), search.bottom - 2, 0xFF365B85.toInt())
+            gui.drawString(font, view.query.substring(start, end), textX, textY, 0xFFE5EDF5.toInt(), false)
+            if (view.textFocused) {
+                val caret = textX + font.width(view.query.substring(start, view.caret.coerceIn(start, end)))
+                gui.fill(caret, search.y + 2, caret + 1, search.bottom - 2, 0xFFE5EDF5.toInt())
+            }
         }
         val pages = "${view.page + 1}/${view.pages}${if (view.unsaved) "*" else ""}"
-        gui.drawString(font, pages, state.width - 4 - font.width(pages), 8, 0xFFCBD4DB.toInt(), false)
+        plan?.counter?.takeIf { it.width >= font.width(pages) && it.height >= font.lineHeight }?.let {
+            gui.drawString(font, pages, it.x + (it.width - font.width(pages)) / 2, it.y + 4, 0xFFCBD4DB.toInt(), false)
+        }
+        fun button(area: JeiBrowserRect?, direction: Int, enabled: Boolean, label: String) {
+            if (area == null || area.width == 0) return
+            gui.fill(area.x, area.y, area.right, area.bottom,
+                if (view.navigationPressed == direction && enabled) 0xFF738B9F.toInt() else 0xFF38434B.toInt())
+            gui.drawString(font, label, area.x + (area.width - font.width(label)) / 2, area.y + 4,
+                if (enabled) 0xFFE5EDF5.toInt() else 0xFF737B82.toInt(), false)
+        }
+        button(plan?.previous, -1, state.mode == com.nullsora.latticeui.layout.LayoutMode.USE && view.page > 0, "<")
+        button(plan?.next, 1, state.mode == com.nullsora.latticeui.layout.LayoutMode.USE && view.page < view.pages - 1, ">")
         val message = view.saveError ?: view.notice
         if (message != null) {
-            var y = 24
-            for (line in font.split(Component.literal(message), (state.width - 8).coerceAtLeast(1))) {
-                if (y + font.lineHeight > state.height - 4) break
-                gui.drawString(font, line, 4, y, if (view.saveError != null) 0xFFFF9E80.toInt() else 0xFFCBD4DB.toInt())
+            val area = plan?.catalogue ?: JeiBrowserRect(4, 4, (state.width - 8).coerceAtLeast(0), (state.height - 8).coerceAtLeast(0))
+            var y = area.y
+            for (line in font.split(Component.literal(message), area.width.coerceAtLeast(1))) {
+                if (y + font.lineHeight > area.bottom) break
+                gui.drawString(font, line, area.x, y, if (view.saveError != null) 0xFFFF9E80.toInt() else 0xFFCBD4DB.toInt())
                 y += font.lineHeight
             }
         }
@@ -72,6 +92,10 @@ internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, pri
         gui.pose().pushPose()
         return try { queries.render(result, cell.index, gui, cell.x, cell.y) }
         finally { try { gui.flush() } finally { gui.pose().popPose() } }
+    }
+
+    override fun highlight(cell: JeiBrowserCell) {
+        frame.gui.fill(cell.x, cell.y, cell.x + cell.width, cell.y + cell.height, 0x80FFFFFF.toInt())
     }
 
     override fun tooltip(draw: (JeiBrowserTooltipSurface) -> Unit): Boolean = frame.tooltip(ModuleTooltip { gui ->

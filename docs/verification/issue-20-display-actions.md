@@ -2,6 +2,12 @@
 
 日期：2026-10-25；更新：2026-10-26。状态：**用户实测曾在客户端装载失败；订阅器注册冲突已修复并通过回归，完整启动／功能待用户重验。未结案本体20、附属02／03或05。**
 
+2026-10-27：用户已提供GUI截图和关闭／hover反馈，说明当前已可进入界面，但未报告该截图的产物hash，也不代表其他验收通过。新授权的四变体、namespace tab与JEI避让正在实施，见[本轮UI改进记录](../../../latticeui-1.21.1/docs/verification/issue-20-ui-polish.md)；以下17项等结果属于`098c100`历史候选，不复用于新工作树。
+
+本轮UI候选已完成分片：四款共用布局、半透明白hover、原生搜索／清空改键与公开extra-areas接线。首轮`clean build test --rerun runGameTestServer`完整验证为22 JUnit／11 GameTest全通过；全量专服12个mod身份、localhost随机端口、Done及正常停止通过（保留四条既有BD loot错误，不声称零日志错误）。本体新389 passed／4既有skip与139 GameTest、发行审计和独立作者示例编译也已完成；但两轴独立复审发现焦点请求、跨tick翻页和取消清空捕获3条阻塞，已交回原实现代理修复，不因首轮全绿忽略。发现裁定、hash及完整命令集中记录在上述本轮文档，真实客户端仍按[清单](issue-20-client-checklist.md)待用户执行。
+
+2026-10-28修复候选已交还并再次完整验证：附属**38 JUnit／11 GameTest全通过**，新增16项经真实共同host/runtime的焦点、跨tick导航及高层owner取消行为；本体再次389 passed／4既有skip、139 GameTest通过。全量专服、发行审计与独立作者例子重编译均通过，test-only host适配器未进入发行物。新附属jar SHA-256为`a3484bdfd2bc6a00e0d4f1c389ab8da75945869a81fbfdb180db5cd8bc4a0c1f`。Standards／Spec同代理第一轮定向核验均确认原阻塞解决，无相关新增阻塞，主代理接受自动化候选；这些不是客户端通过或任务结案。
+
 ## 当前汇总
 
 - 已接实际初始化入口：common在Curios存在且metadata注册成功后安装服务端handlers；client-only MOD bus在FMLClientSetup主线程工作中注册JEI／Curios factories。没有render懒注册或本体内部对象旁路。

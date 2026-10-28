@@ -1,5 +1,10 @@
 {
+  "screen.latticeui_compat.module_tab": "LatticeUI Compat",
   "screen.latticeui_compat.module.jei_browser": "JEI Browser",
+  "screen.latticeui_compat.jei_browser.variant.compact_top": "Compact top search bar",
+  "screen.latticeui_compat.jei_browser.variant.compact_bottom": "Compact bottom search bar",
+  "screen.latticeui_compat.jei_browser.variant.roomy_top": "Roomy top search bar",
+  "screen.latticeui_compat.jei_browser.variant.roomy_bottom": "Roomy bottom search bar",
   "screen.latticeui_compat.module.curios_equipment": "Curios Equipment",
   "screen.latticeui_compat.curios.functional": "Functional",
   "screen.latticeui_compat.curios.cosmetic": "Cosmetic",

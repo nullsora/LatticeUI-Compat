@@ -29,6 +29,8 @@ class JeiBrowserModule private constructor(
     private val context: ModuleClientContext,
     private val queries: JeiBrowserQueries,
     private val text: JeiBrowserText,
+    private val clearBindings: JeiClearBindingReader,
+    private val onOsx: () -> Boolean,
 ) : ClientModule {
     private var committed: ModuleSettingsSnapshot? = null
     private var draft = ""
@@ -53,6 +55,12 @@ class JeiBrowserModule private constructor(
     private val nativeSizes = IdentityHashMap<IIngredientType<*>, IngredientDimensions>()
     private var nativeWidth = DEFAULT_ICON_SIZE
     private var nativeHeight = DEFAULT_ICON_SIZE
+    // Navigation belongs to the stable query/UI, never a one-tick typed ingredient snapshot.
+    private data class NavigationPress(val direction: Int, val state: ModuleClientSnapshot, val query: String, val runtimeGeneration: Long)
+    private var navigationPress: NavigationPress? = null
+    private data class ClearPress(val button: Int, val state: ModuleClientSnapshot)
+    private var clearPress: ClearPress? = null
+    private var invalidateOnTextFocus = false
 
     override fun tick(state: ModuleClientSnapshot) {
         if (closed) return
@@ -95,14 +103,24 @@ class JeiBrowserModule private constructor(
         if (closed) return
         val serial = ++frameSerial
         val state = context.snapshot() ?: return
+        val frameState = surface.state
+        if (frameState.width != state.width || frameState.height != state.height || frameState.variantId != state.variantId ||
+            frameState.contentRevision != state.contentRevision || frameState.settings.revision != state.settings.revision) return
         val presentation = view()
         surface.chrome(presentation)
         val ready = result as? QueryResult.Ready ?: return
         if (state.mode != LayoutMode.USE || surface.state.mode != LayoutMode.USE || contentError != null ||
             lastQueryTick != state.clientTick || surface.state.clientTick != state.clientTick ||
-            surface.state.width != state.width || surface.state.height != state.height || !queries.isCurrent(ready)) return
+             surface.state.width != state.width || surface.state.height != state.height || surface.state.variantId != state.variantId || !queries.isCurrent(ready)) return
+        fun currentDrawing(): Boolean {
+            val live = context.snapshot() ?: return false
+            return !closed && serial == frameSerial && result === ready && live.mode == LayoutMode.USE &&
+                live.width == state.width && live.height == state.height && live.variantId == state.variantId &&
+                live.contentRevision == state.contentRevision && live.settings.revision == state.settings.revision &&
+                live.clientTick == state.clientTick && queries.isCurrent(ready)
+        }
         for (cell in presentation.cells) {
-            if (result !== ready || !queries.isCurrent(ready)) return
+            if (!currentDrawing()) return
             when (val call = surface.ingredient(ready, cell)) {
                 is EntryCallResult.Completed -> Unit
                 is EntryCallResult.Failed -> { block(ready, "Renderer failed: ${call.detail}"); surface.chrome(view()); return }
@@ -111,17 +129,15 @@ class JeiBrowserModule private constructor(
         }
         val pointer = surface.pointer ?: return
         val hovered = presentation.cells.firstOrNull { contains(it, pointer) } ?: return
+        if (!currentDrawing()) return
+        surface.highlight(hovered)
         val screenX = surface.screenMouseX
         val screenY = surface.screenMouseY
-        val revision = state.contentRevision
         var used = false
         surface.tooltip { tooltip ->
             if (!used) {
                 used = true
-                val live = context.snapshot()
-                if (!closed && serial == frameSerial && result === ready && live != null && live.mode == LayoutMode.USE &&
-                    live.width == state.width && live.height == state.height && live.clientTick == state.clientTick &&
-                    live.contentRevision == revision && queries.isCurrent(ready)) {
+                if (currentDrawing()) {
                     when (val call = tooltip.ingredient(ready, hovered.index, screenX, screenY)) {
                         is EntryCallResult.Failed -> block(ready, "Tooltip failed: ${call.detail}")
                         EntryCallResult.Stale -> discardResult()
@@ -138,10 +154,11 @@ class JeiBrowserModule private constructor(
         val ready = result as? QueryResult.Ready
         val cells = if (!closed && state != null && state.mode == LayoutMode.USE && ready != null && contentError == null &&
             lastQueryTick == state.clientTick && queries.isCurrent(ready)) cells(ready, state) else emptyList()
-        val available = ((state?.let(::searchRight) ?: 12) - CONTENT_PADDING - 5).coerceAtLeast(0)
+        val layout = state?.let(::layout)
+        val available = ((layout?.search?.width ?: 0) - 5).coerceAtLeast(0)
         if (textStart > caret) textStart = caret
         while (textStart < caret && text.width(draft.substring(textStart, caret)) > available) textStart = Character.offsetByCodePoints(draft, textStart, 1)
-        val notice = contentError ?: when (val current = result) {
+        val notice = if (state != null && layout == null) "Unknown JEI browser variant: ${state.variantId}" else contentError ?: when (val current = result) {
             is QueryResult.Unavailable -> when (val bridge = current.state) {
                 is QueryBridgeState.Disabled -> "JEI queries disabled: ${bridge.failure.detail} ${bridge.failure.recovery}"
                 else -> "Waiting for JEI runtime"
@@ -151,7 +168,7 @@ class JeiBrowserModule private constructor(
             null -> "Waiting for current query tick"
         }
         return JeiBrowserView(draft, caret, anchor, textFocused, saveError, notice, page, state?.let(::pageCount) ?: 1, cells, textStart,
-            draft != committed?.settings?.get(CompatModuleDefinitions.jeiQuery) || saveError != null)
+            draft != committed?.settings?.get(CompatModuleDefinitions.jeiQuery) || saveError != null, layout, navigationPress?.direction)
     }
 
     override fun input(event: ModuleInput): ModuleInputReply {
@@ -164,23 +181,93 @@ class JeiBrowserModule private constructor(
             return ModuleInputReply()
         }
         readSettings(live.settings)
+        val clearBinding = clearBindings.read()
         if (event is ModuleInput.FocusChanged) {
+            val notifyClear = invalidateOnTextFocus && event.focus == ModuleFocus.TEXT && event.reason == ModuleFocusChange.ORDINARY
+            invalidateOnTextFocus = false
             val wasTextFocused = textFocused
             textFocused = event.focus == ModuleFocus.TEXT && event.reason != ModuleFocusChange.CANCELLED
             // A press starts selection before the host confirms requested text focus. Ordinary
             // focus gain must not cancel that same press; loss/cancellation still ends it.
             if (!textFocused) selecting = false
             if (wasTextFocused && !textFocused && event.reason == ModuleFocusChange.ORDINARY) commitDraft()
+            // The host has already installed TEXT before this notification. Invalidating here
+            // cannot revoke the input window before it accepts the clear action's focus reply.
+            if (notifyClear) changed()
             return ModuleInputReply()
         }
         if (event is ModuleInput.PointerPressed) {
-            if (event.x >= CONTENT_PADDING && event.x < searchRight(live) && event.y >= 4 && event.y < 20) {
+            // A higher surface may have retired an unfocused capture and consumed its release
+            // without notifying this provider. A newly dispatched press starts a new gesture;
+            // none of its later releases may complete an intent left by the previous one.
+            clearPress = null
+            navigationPress = null
+            selecting = false
+            invalidateOnTextFocus = false
+        }
+        val plan = layout(live) ?: return ModuleInputReply()
+        if (event is ModuleInput.PointerReleased && clearPress?.button == event.button) {
+            val pressed = requireNotNull(clearPress)
+            clearPress = null
+            if (pressed.state.width == live.width && pressed.state.height == live.height && pressed.state.variantId == live.variantId &&
+                plan.search.contains(ModulePointer(event.x, event.y))) return clearSearch()
+            return ModuleInputReply(consumed = true)
+        }
+        if (event is ModuleInput.PointerDragged && clearPress?.button == event.button) return ModuleInputReply(consumed = true)
+        // Focused Esc/Enter precede the hovered clear action in pinned SearchInputLayer.
+        if (event is ModuleInput.KeyPressed && textFocused && live.focus == ModuleFocus.TEXT &&
+            event.keyCode in listOf(GLFW.GLFW_KEY_ESCAPE, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER)) return editKey(event)
+        val clearPointer = when (event) {
+            is ModuleInput.KeyPressed -> event.pointer
+            is ModuleInput.PointerPressed -> ModulePointer(event.x, event.y)
+            else -> null
+        }
+        if (clearPointer != null && plan.search.contains(clearPointer) && clearBinding?.matches(event, onOsx()) == true) {
+            if (event is ModuleInput.PointerPressed) {
+                selecting = false
+                navigationPress = null
+                clearPress = ClearPress(event.button, live)
+                return ModuleInputReply(consumed = true, capturePointer = true)
+            }
+            return clearSearch()
+        }
+        if (event is ModuleInput.PointerReleased && event.button == 0 && navigationPress != null) {
+            val pressed = requireNotNull(navigationPress)
+            navigationPress = null
+            val button = if (pressed.direction < 0) plan.previous else plan.next
+            val current = result as? QueryResult.Ready
+            if (pressed.state.width == live.width && pressed.state.height == live.height && pressed.state.variantId == live.variantId &&
+                pressed.state.settings.revision == live.settings.revision && pressed.query == draft && current != null &&
+                current.runtimeGeneration == pressed.runtimeGeneration && lastQueryTick == live.clientTick && queries.isCurrent(current) &&
+                button?.contains(ModulePointer(event.x, event.y)) == true) {
+                turnPage(pressed.direction, live)
+            }
+            return ModuleInputReply(consumed = true)
+        }
+        if (event is ModuleInput.PointerPressed) {
+            val pointer = ModulePointer(event.x, event.y)
+            if (event.button == 0) {
+                val direction = when {
+                    plan.previous?.contains(pointer) == true -> -1
+                    plan.next?.contains(pointer) == true -> 1
+                    else -> 0
+                }
+                if (direction != 0) {
+                    val ready = result as? QueryResult.Ready
+                    val enabled = ready != null && lastQueryTick == live.clientTick && queries.isCurrent(ready) &&
+                        if (direction < 0) page > 0 else page < pageCount(live) - 1
+                    navigationPress = if (enabled) NavigationPress(direction, live, draft, requireNotNull(ready).runtimeGeneration) else null
+                    return ModuleInputReply(consumed = true, capturePointer = enabled)
+                }
+            }
+            if (plan.search.contains(pointer)) {
                 if (event.button == 0) {
                     caret = caretAt(event.x)
                     if (event.modifiers and GLFW.GLFW_MOD_SHIFT == 0) anchor = caret
                     selecting = true
+                    return ModuleInputReply(consumed = true, focus = ModuleFocusRequest.TEXT, capturePointer = true)
                 }
-                return ModuleInputReply(consumed = true, focus = ModuleFocusRequest.TEXT, capturePointer = event.button == 0)
+                return ModuleInputReply(consumed = true)
             }
             if (textFocused || live.focus == ModuleFocus.TEXT) return ModuleInputReply(consumed = true, focus = ModuleFocusRequest.CLEAR)
             return nativeAction(ModulePointer(event.x, event.y), live) { queries.actionForMouse(event) }
@@ -195,12 +282,8 @@ class JeiBrowserModule private constructor(
         }
         if (event is ModuleInput.Scrolled) {
             val ready = result as? QueryResult.Ready ?: return ModuleInputReply()
-            if (!queries.isCurrent(ready) || event.y < CATALOGUE_TOP || event.y >= live.height - CONTENT_PADDING ||
-                event.x < CONTENT_PADDING || event.x >= live.width - CONTENT_PADDING || !event.scrollY.isFinite()) return ModuleInputReply()
-            val previous = page
-            page += if (event.scrollY < 0) 1 else if (event.scrollY > 0) -1 else 0
-            clampPage(live)
-            if (page != previous) changed()
+            if (!queries.isCurrent(ready) || !plan.catalogue.contains(ModulePointer(event.x, event.y)) || !event.scrollY.isFinite()) return ModuleInputReply()
+            turnPage(if (event.scrollY < 0) 1 else if (event.scrollY > 0) -1 else 0, live)
             return ModuleInputReply(consumed = true)
         }
         if (!textFocused && live.focus != ModuleFocus.TEXT && event is ModuleInput.KeyPressed) {
@@ -223,12 +306,17 @@ class JeiBrowserModule private constructor(
         val shift = input.modifiers and GLFW.GLFW_MOD_SHIFT != 0
         fun move(position: Int) { caret = position; if (!shift) anchor = caret }
         when {
-            input.keyCode == GLFW.GLFW_KEY_ENTER || input.keyCode == GLFW.GLFW_KEY_KP_ENTER -> commitDraft()
+            input.keyCode == GLFW.GLFW_KEY_ENTER || input.keyCode == GLFW.GLFW_KEY_KP_ENTER -> {
+                selecting = false
+                // Ask the host to relinquish ownership first. Its ordinary focus-loss callback
+                // commits exactly once; submitting/invalidating here would retire inputWindow
+                // and cause the real dispatcher to reject this CLEAR reply.
+                return ModuleInputReply(consumed = true, focus = ModuleFocusRequest.CLEAR)
+            }
             input.keyCode == GLFW.GLFW_KEY_ESCAPE -> {
-                committed?.let { draft = it.settings[CompatModuleDefinitions.jeiQuery] }
-                caret = draft.length; anchor = caret; discardResult()
-                saveError = null; contentError = null; page = 0; textStart = 0
-                changed()
+                selecting = false
+                // JEI withdraws focus without undoing text/caret/selection. Ordinary host blur
+                // still owns this module's raw-query persistence policy.
                 return ModuleInputReply(consumed = true, focus = ModuleFocusRequest.CLEAR)
             }
             control && input.keyCode == GLFW.GLFW_KEY_A -> { anchor = 0; caret = draft.length }
@@ -271,7 +359,7 @@ class JeiBrowserModule private constructor(
         return p
     }
 
-    private fun replaceSelection(insert: String) {
+    private fun replaceSelection(insert: String, notifyHost: Boolean = true) {
         if (insert.any { it.isISOControl() }) { rejectDraft("Query contains control characters"); return }
         val start = minOf(caret, anchor)
         val end = maxOf(caret, anchor)
@@ -280,25 +368,52 @@ class JeiBrowserModule private constructor(
             rejectDraft("Query exceeds ${CompatModuleDefinitions.jeiQuery.maxLength} UTF-16 units (input rejected, not truncated)")
             return
         }
-        if (replacement != draft) { draft = replacement; discardResult(); page = 0; contentError = null; changed() }
+        if (replacement != draft) {
+            draft = replacement; discardResult(); page = 0; contentError = null
+            if (notifyHost) changed() else frameSerial++
+        }
         caret = start + insert.length
         anchor = caret
     }
 
     private fun rejectDraft(message: String) { saveError = message; changed() }
 
+    private fun clearSearch(): ModuleInputReply {
+        val focused = context.snapshot()?.focus == ModuleFocus.TEXT
+        val changedText = draft.isNotEmpty()
+        caret = 0
+        anchor = draft.length
+        // Typed data and delayed tooltips are revoked locally immediately. When focus is new,
+        // defer only the host notification until FocusChanged confirms its accepted TEXT reply.
+        replaceSelection("", notifyHost = focused)
+        invalidateOnTextFocus = !focused && changedText
+        textStart = 0
+        selecting = false
+        navigationPress = null
+        textFocused = focused
+        return ModuleInputReply(consumed = true, focus = ModuleFocusRequest.TEXT)
+    }
+
     private fun caretAt(x: Double): Int {
+        val left = context.snapshot()?.let(::layout)?.search?.x ?: return caret
         var p = 0
         while (p < draft.length) {
             val end = Character.offsetByCodePoints(draft, p, 1)
             if (p < textStart) { p = end; continue }
-            if (x - CONTENT_PADDING - 2 < (text.width(draft.substring(textStart, p)) + text.width(draft.substring(textStart, end))) / 2.0) return p
+            if (x - left - 2 < (text.width(draft.substring(textStart, p)) + text.width(draft.substring(textStart, end))) / 2.0) return p
             p = end
         }
         return draft.length
     }
 
-    private fun searchRight(state: ModuleClientSnapshot): Int = (state.width - 54).coerceAtLeast(CONTENT_PADDING + 8).coerceAtMost(state.width - CONTENT_PADDING)
+    private fun layout(state: ModuleClientSnapshot): JeiBrowserLayout? =
+        JeiBrowserLayout.calculate(state.variantId, state.width, state.height, nativeWidth, nativeHeight)
+
+    private fun turnPage(direction: Int, state: ModuleClientSnapshot) {
+        val previous = page
+        page = (page.toLong() + direction).coerceIn(0, (pageCount(state) - 1).toLong()).toInt()
+        if (page != previous) changed()
+    }
 
     private fun nativeKey(input: ModuleInput.KeyPressed, state: ModuleClientSnapshot): ModuleInputReply {
         val pointer = input.pointer ?: return ModuleInputReply()
@@ -318,7 +433,7 @@ class JeiBrowserModule private constructor(
         // settings or query data that changed while the current event was being resolved.
         val live = context.snapshot() ?: return ModuleInputReply(consumed = true)
         if (closed || textFocused || live.focus == ModuleFocus.TEXT || live.mode != LayoutMode.USE ||
-            live.width != state.width || live.height != state.height || live.clientTick != state.clientTick ||
+            live.width != state.width || live.height != state.height || live.variantId != state.variantId || live.clientTick != state.clientTick ||
             live.contentRevision != state.contentRevision || live.settings.revision != state.settings.revision ||
             result !== ready || !queries.isCurrent(ready)) return ModuleInputReply(consumed = true)
 
@@ -375,7 +490,8 @@ class JeiBrowserModule private constructor(
         val capacity = capacity(state)
         if (dimensionsFor !== ready || capacity == 0 || contentError != null || saveError != null) return emptyList()
         clampPage(state)
-        val columns = columns(state)
+        val plan = layout(state) ?: return emptyList()
+        val columns = plan.columns
         val start = page.toLong() * capacity
         val end = minOf(ready.entries.size.toLong(), start + capacity)
         val cells = ArrayList<JeiBrowserCell>()
@@ -383,9 +499,9 @@ class JeiBrowserModule private constructor(
             val index = value.toInt()
             val size = nativeSizes[ready.entries[index].type] ?: return emptyList()
             val offset = value - start
-            val x = CONTENT_PADDING.toLong() + offset % columns * cellWidth() + 1
-            val y = CATALOGUE_TOP.toLong() + offset / columns * cellHeight() + 1
-            if (x + size.width > state.width.toLong() || y + size.height > state.height.toLong()) return emptyList()
+            val x = plan.catalogue.x.toLong() + offset % columns * plan.cellWidth + 1
+            val y = plan.catalogue.y.toLong() + offset / columns * plan.cellHeight + 1
+            if (x + size.width > plan.catalogue.right.toLong() || y + size.height > plan.catalogue.bottom.toLong()) return emptyList()
             cells += JeiBrowserCell(index, x.toInt(), y.toInt(), size.width, size.height)
         }
         return cells.toList()
@@ -418,6 +534,9 @@ class JeiBrowserModule private constructor(
     override fun invalidated(reason: ModuleInvalidation) {
         frameSerial++
         selecting = false
+        navigationPress = null
+        clearPress = null
+        invalidateOnTextFocus = false
         if (reason == ModuleInvalidation.RETIRED) { close(); return }
         // The host cancels capture/focus before executing an authorized page callback. Revoke
         // delayed tooltips, but keep this one synchronous stamped argument until the callback.
@@ -431,13 +550,8 @@ class JeiBrowserModule private constructor(
         if (dimensionsFor == null || dimensionsFor !== result) return 0
         // A positive Int.MAX_VALUE native size is legal metadata, not an overflow or a 16px
         // substitute. Long spacing/area arithmetic naturally yields zero capacity if it cannot fit.
-        return (columns(state) * rows(state)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return layout(state)?.capacity ?: 0
     }
-
-    private fun cellWidth(): Long = nativeWidth.toLong() + ICON_SPACING
-    private fun cellHeight(): Long = nativeHeight.toLong() + ICON_SPACING
-    private fun columns(state: ModuleClientSnapshot): Long = (state.width.toLong() - CONTENT_PADDING * 2).coerceAtLeast(0) / cellWidth()
-    private fun rows(state: ModuleClientSnapshot): Long = (state.height.toLong() - CATALOGUE_TOP - CONTENT_PADDING).coerceAtLeast(0) / cellHeight()
 
     private fun clampPage(state: ModuleClientSnapshot) {
         page = page.coerceIn(0, pageCount(state) - 1)
@@ -488,6 +602,9 @@ class JeiBrowserModule private constructor(
         closed = true
         frameSerial++
         selecting = false
+        navigationPress = null
+        clearPress = null
+        invalidateOnTextFocus = false
         lastRuntimeGeneration = null
         discardResult()
         committed = null
@@ -497,8 +614,6 @@ class JeiBrowserModule private constructor(
     }
 
     companion object {
-        private const val CONTENT_PADDING = 4
-        private const val CATALOGUE_TOP = 24
         private const val ICON_SPACING = 2
         private const val DEFAULT_ICON_SIZE = 16
 
@@ -508,7 +623,11 @@ class JeiBrowserModule private constructor(
          */
         @JvmStatic
         @JvmOverloads
-        fun factory(queries: JeiBrowserQueries = RuntimeJeiBrowserQueries, text: JeiBrowserText = NativeJeiBrowserText): ClientModuleFactory =
-            ClientModuleFactory { context -> JeiBrowserModule(context, queries, text) }
+        fun factory(
+            queries: JeiBrowserQueries = RuntimeJeiBrowserQueries,
+            text: JeiBrowserText = NativeJeiBrowserText,
+            clearBindings: JeiClearBindingReader = PublicJeiClearBindingReader(),
+            onOsx: () -> Boolean = { net.minecraft.client.Minecraft.ON_OSX },
+        ): ClientModuleFactory = ClientModuleFactory { context -> JeiBrowserModule(context, queries, text, clearBindings, onOsx) }
     }
 }
