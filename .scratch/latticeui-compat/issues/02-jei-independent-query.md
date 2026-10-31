@@ -1,6 +1,8 @@
 # 02: JEI 独立完整查询桥与版本探针
 
 Status: ready-for-agent
+Completion: completed
+Completed: 2026-10-31
 Blocked by: 01
 
 **What to build:** 对有效 JEI 引擎建立不改侧栏 query 的窄查询 Adapter，验证实际发行版本而非先复制搜索实现。
@@ -17,3 +19,11 @@ Blocked by: 01
 - [ ] 不达标报告并重新讨论，不偷偷降成共享／基础搜索；记录成本而不估造复用比例或工期。
 
 本票可独立探针，但模块消费 20 候选 Interface；不以 20 completed 作为启动前置。
+
+## Comments
+
+### 2026-10-31：随本体20按用户决定结案
+
+用户明确接受本体20及对应附属交付并授权结案。本票按该决定完成，Status保留原triage分类；查询桥、失败停用与消费者证据见[统一验证记录](../../../../latticeui-1.21.1/docs/verification/issue-20.md)及[附属阶段记录](../../../docs/verification/issue-20-display-actions.md)。原验收定义保留，未逐项回报的客户端对照不补填为已执行，不将候选版本扩大为任意版本／平台白名单。
+
+翻页条受阻后的JEI共用重排性能问题独立交用户在JEI上游修复并提PR，本轮不把它写成已修复查询引擎。附属03同批结案，完整Curios05及其他集成票不随之完成。

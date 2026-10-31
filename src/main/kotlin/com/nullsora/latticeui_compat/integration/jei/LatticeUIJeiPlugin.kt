@@ -6,6 +6,7 @@ import mezz.jei.api.gui.handlers.IGlobalGuiHandler
 import mezz.jei.api.registration.IGuiHandlerRegistration
 import mezz.jei.api.runtime.IJeiRuntime
 import net.minecraft.resources.ResourceLocation
+import com.nullsora.latticeui.api.client.ClientUiDiagnostics
 
 /** Loaded by JEI's client plugin scan only; deliberately not referenced by the common @Mod. */
 @JeiPlugin
@@ -14,6 +15,7 @@ class LatticeUIJeiPlugin(private val extraAreas: IGlobalGuiHandler = JeiExtraAre
 
     override fun registerGuiHandlers(registration: IGuiHandlerRegistration) {
         registration.addGlobalGuiHandler(extraAreas)
+        if (extraAreas is JeiExtraAreas) ClientUiDiagnostics.support(ClientUiDiagnostics.Stage.JEI_EXTRA_AREAS)
     }
 
     override fun onRuntimeAvailable(jeiRuntime: IJeiRuntime) {

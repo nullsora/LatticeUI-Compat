@@ -1,8 +1,14 @@
 # 本体20联动：JEI 浏览与 Curios 显示／渲染控制
 
-日期：2026-10-25；更新：2026-10-26。状态：**用户实测曾在客户端装载失败；订阅器注册冲突已修复并通过回归，完整启动／功能待用户重验。未结案本体20、附属02／03或05。**
+日期：2026-10-25；更新：2026-10-31。**本体20、附属02／03按用户本轮决定结案；完整05仍未完成，04仅保留合并说明。** 本体实施、复审与UI改进三份记录已合并为[统一验证记录](../../../latticeui-1.21.1/docs/verification/issue-20.md)。用户已自主运行独立客户端并完成JEI加入前后的性能对照；翻页条受阻重排问题单独移交JEI上游，不声称已在本轮修复。
 
-2026-10-27：用户已提供GUI截图和关闭／hover反馈，说明当前已可进入界面，但未报告该截图的产物hash，也不代表其他验收通过。新授权的四变体、namespace tab与JEI避让正在实施，见[本轮UI改进记录](../../../latticeui-1.21.1/docs/verification/issue-20-ui-polish.md)；以下17项等结果属于`098c100`历史候选，不复用于新工作树。
+以下为各阶段原始证据与当时状态；其中“未结案／待重验／当前”不覆盖上述2026-10-31结案决定。未逐项回报的客户端检查保留为[回归参考](issue-20-client-checklist.md)，不补填通过，不扩大版本／平台名单。
+
+2026-10-31当前源码已重新完整验证：附属38 JUnit、11 GameTest全部通过；本体446 discovered／442 passed／4既有symlink skip、139 GameTest通过。发行隔离、public消费、POM及runtime hash核对通过，旧外部性能探针及专用包装器未打包。完整命令、产物hash与本轮证据集中在[统一记录](../../../latticeui-1.21.1/docs/verification/issue-20.md#最终自动化与产物)，不重复沿用下文历史产物。
+
+## 历史候选记录
+
+2026-10-27：用户已提供GUI截图和关闭／hover反馈，说明当时已可进入界面，但未报告该截图的产物hash，也不代表其他验收通过。四变体、namespace tab与JEI避让的分片及最终修复见[统一UI记录](../../../latticeui-1.21.1/docs/verification/issue-20.md#ui改进)；以下17项等结果属于`098c100`历史候选，不复用于新工作树。
 
 本轮UI候选已完成分片：四款共用布局、半透明白hover、原生搜索／清空改键与公开extra-areas接线。首轮`clean build test --rerun runGameTestServer`完整验证为22 JUnit／11 GameTest全通过；全量专服12个mod身份、localhost随机端口、Done及正常停止通过（保留四条既有BD loot错误，不声称零日志错误）。本体新389 passed／4既有skip与139 GameTest、发行审计和独立作者示例编译也已完成；但两轴独立复审发现焦点请求、跨tick翻页和取消清空捕获3条阻塞，已交回原实现代理修复，不因首轮全绿忽略。发现裁定、hash及完整命令集中记录在上述本轮文档，真实客户端仍按[清单](issue-20-client-checklist.md)待用户执行。
 
@@ -16,7 +22,7 @@
 - 原生视图借用既有同步数据，保留native页大小／顺序／功能与外观fallback及active/render/toggle flags；SET只设显式期望renders并走上游同步。异常可返回mayHaveApplied／refreshRequired，不重试；没有Slot取放、库存复制协议或材料源。
 - 历史分片记录见下；其中“待GREEN／未实现”是当时状态，当前以本节为准。独立查询的正式运行支持名单仍为空，真实客户端由用户自主验收。
 - 客户端注册修复后统一验证退出0：**17 JUnit全通过、11 required GameTest全通过**，日志 `D:\Temp\latticeui-issue20-client-subscriber-full-check.log`；新增真实EventBus注册回归，未沿用旧16项结果。固定12-mod全量专服再次Done并正常停止，日志 `D:\Temp\latticeui-issue20-client-subscriber-server-loadcheck.log`。这些仍不证明完整客户端启动通过。
-- 发行jar／POM／common API及附属public边界审计再次通过，未打包目标库或测试输出；缺目标组合仍未实测。本体一次广度复审接受的两个输入BLOCKER已在两轮原代理定向核验后收敛，见[本体复审记录](../../../latticeui-1.21.1/docs/verification/issue-20-implementation-review.md)。
+- 发行jar／POM／common API及附属public边界审计再次通过，未打包目标库或测试输出；缺目标组合仍未实测。本体一次广度复审接受的两个输入BLOCKER已在两轮原代理定向核验后收敛，见[合并后的复审记录](../../../latticeui-1.21.1/docs/verification/issue-20.md#实现复审与裁定历史)。
 - 真实客户端操作步骤另见[自主验收清单](issue-20-client-checklist.md)，未执行项保持未验。
 - 历史保留：修复前`compat-full-check.log`及第一轮后`compat-post-review-full-check.log`均为16 JUnit／11 GameTest通过；第一轮成功后仍发现无焦点捕获取消通知漏测，未据此放行。早期专服Gradle退出0后附加PowerShell检查regex转义失败，后续只读核对原日志通过；首轮只读mod清单解析误包含表头的检查失败也已纠正，未重跑服务端冒充新证据。最终验证日志独立保留，不覆盖这些历史。
 
@@ -36,7 +42,7 @@
 
 - Windows串行命令：`clean build test --rerun runGameTestServer writeCompatRuntimeArtifacts generatePomFileForMavenJavaPublication --offline --no-daemon --console=plain`。JUnit为16 discovered／16 passed／0 failures/errors/skipped，GameTest有完整11项结束及全部required通过标记，实际退出0。
 - 固定全量专服用 `runServer -Pcompat_load_check=true --no-configuration-cache --offline --no-daemon --console=plain`：localhost随机端口、12个正确mod身份、Done与正常停止均已核对，实际退出0。不是缺目标矩阵或图形客户端功能证据。
-- 同批本体最终为362 JUnit发现／358 passed／4既有symlink skip，139 GameTest全过；独立作者例子原样、无friend且仅依发行jar编译通过。详细证据及人工门槛见[本体最终记录](../../../latticeui-1.21.1/docs/verification/issue-20-extension-display-actions.md#最终自动化与产物)。
+- 同批本体最终为362 JUnit发现／358 passed／4既有symlink skip，139 GameTest全过；独立作者例子原样、无friend且仅依发行jar编译通过。各阶段证据及人工门槛见[合并记录](../../../latticeui-1.21.1/docs/verification/issue-20.md#最终自动化与产物)。
 - 附属 `build/libs/latticeui_compat-1.0.0.jar`：176,255 bytes；SHA-256 `3d7f9c0f430c3aec63238045b3f0d98146e6fc50eb8a4aace196aa1fb5e6d573`。
 - 配套本体 `build/libs/latticeui-1.0.0.jar`：1,251,600 bytes；SHA-256 `f0c2930b813be66594572779d9889ac762424e966572b21ca1bfa27c0053a275`。runtime artifacts清单与实际jar匹配；正式查询运行支持名单仍为空。
 
@@ -80,6 +86,8 @@
 下一条当前pointer／动态动作／host页面作用域测试已取得真实RED：2 tests／1 failed于125行，日志 `D:\Temp\latticeui-issue20-jei-pointer-behavior-red.log`。使用同一固定JEI发行包的typed值作UI fixture，不代表真实注册ingredient、改键或原生GUI证据。最小行为候选待GREEN。
 
 ## 验收状态（自动化不替代客户端）
+
+这里保留逐项证据状态，未勾选表示没有该项直接回报，不表示本体20或附属02／03仍未结案。任务完成按用户2026-10-31决定记录，不将该决定改写成每项GUI检查均已执行。
 
 - [x] 真实目标GameTest：Curios read／显式渲染命令、陈旧结构／非法目标／两玩家隔离；不代表真实GUI走查完成。
 - [x] 自动化：原生分页／可见性／功能与外观选择，不因有界codec截断整个玩家类型或总格数；游戏内显示仍待验。
