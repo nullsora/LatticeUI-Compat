@@ -73,9 +73,15 @@ LatticeUI/
 
 ## CI
 
-工作流会并排检出附属和 `nullsora/LatticeUI` 本体源码，再构建附属。仓库变量 `LATTICEUI_SOURCE_REF` 可指定本体提交／分支，未设置时使用 `main`；应固定为实际验证过且远端可访问的提交。本体为私有仓库时，需由维护者提供只读 secret `LATTICEUI_SOURCE_TOKEN`，默认工作流 token 通常不能读取另一个私有仓库。
+工作流并排检出附属和 `nullsora/LatticeUI` 本体源码，先运行本体 `fullCheck`，成功后再运行附属 `fullCheck`，两边均准备一次性 GameTest 目录。失败也上传两库的 JUnit／GameTest／验证摘要，只有完整验证成功才上传附属发布 JAR。
 
-本地未推送提交不会自动出现在 CI。本工程尚未建立远端，不把工作流配置视为已经运行成功，也不自动创建远端、推送或发布。
+两库均为私有仓库。附属 Actions Secret `LATTICEUI_SOURCE_DEPLOY_KEY` 保存专用 SSH 私钥，其公钥仅作为本体仓库的**只读 Deploy Key**；不复用个人 Git 凭据、不授予写权限，也不回退到仅能访问附属的 `GITHUB_TOKEN`。缺少密钥时在检出本体前明确失败；fork PR 不接收该 secret，应通过可信分支验证，不使用 `pull_request_target` 绕过隔离。
+
+能修改附属 workflow 的同仓作者必须被视为获准读取本体；只读密钥限制写权限，不隔离该信任域内的恶意读取或源码外传。
+
+仓库变量 `LATTICEUI_SOURCE_REF` 可指定本体提交／分支，未设置时使用 `main`；应选择实际验证过且远端可访问的提交。手动推送本次配套修复时先推本体，再推附属，避免附属检出尚未修复的本体测试。
+
+两库远端已建立。本地未推送提交不会自动出现在 CI，配置与本地绿色不能替代远端 Actions 的结果。本次按用户要求仅提交、不推送或发布；授权配置、失败原因及验证边界见[CI 修复记录](../docs/verification/ci-portability-and-private-checkout.md)。
 
 ## 规格与记录
 
