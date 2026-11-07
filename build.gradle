@@ -5,6 +5,7 @@ import org.gradle.api.file.RegularFileProperty
 
 import java.security.MessageDigest
 import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     id 'java-library'
@@ -203,6 +204,28 @@ tasks.named('test', Test).configure {
     testLogging.events 'failed', 'skipped'
 }
 
+// Explicit full verification, matching the sibling core's non-empty/fresh-run policy.
+// Run core fullCheck first; the composite dependency still supplies current core sources.
+def prepareGameTestRun = tasks.register('prepareGameTestRun', Delete) {
+    delete layout.projectDirectory.file('run/gameTestServer/logs/latest.log')
+    delete layout.buildDirectory.file('reports/verification/full-check.txt')
+}
+tasks.withType(JavaExec).configureEach {
+    if (name == 'runGameTestServer') {
+        dependsOn prepareGameTestRun
+        mustRunAfter tasks.named('test')
+    }
+}
+tasks.register('fullCheck', VerifyCompatResults) {
+    group = 'verification'
+    description = 'Checks JUnit, a fresh completed real GameTest run, and release-jar isolation.'
+    dependsOn 'test', 'runGameTestServer', 'jar'
+    junitResults.from(layout.buildDirectory.dir('test-results/test').map { it.asFileTree.matching { include 'TEST-*.xml' } })
+    gameTestLog.set(layout.projectDirectory.file('run/gameTestServer/logs/latest.log'))
+    releaseJar.set(tasks.named('jar', Jar).flatMap { it.archiveFile })
+    summaryFile.set(layout.buildDirectory.file('reports/verification/full-check.txt'))
+}
+
 tasks.register('writeCompatRuntimeArtifacts', WriteCompatRuntimeArtifacts) {
     group = 'verification'
     description = 'Records the actual development runtime jars, hashes and mod metadata without modifying them.'
@@ -295,5 +318,55 @@ abstract class WriteCompatRuntimeArtifacts extends DefaultTask {
         report.parentFile.mkdirs()
         report.setText(JsonOutput.prettyPrint(JsonOutput.toJson([schemaVersion: 1, artifacts: records])) + '\n', 'UTF-8')
         logger.lifecycle("Recorded ${records.size()} runtime artifacts in ${report}")
+    }
+}
+
+abstract class VerifyCompatResults extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getJunitResults()
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getGameTestLog()
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getReleaseJar()
+    @OutputFile abstract RegularFileProperty getSummaryFile()
+
+    @TaskAction void verify() {
+        def factory = DocumentBuilderFactory.newInstance()
+        factory.setFeature('http://apache.org/xml/features/disallow-doctype-decl', true)
+        def parser = factory.newDocumentBuilder()
+        int total = 0, failed = 0, skipped = 0
+        junitResults.files.each { file ->
+            def cases = parser.parse(file).getElementsByTagName('testcase')
+            for (int i = 0; i < cases.length; i++) {
+                def test = cases.item(i)
+                total++
+                if (test.getElementsByTagName('failure').length || test.getElementsByTagName('error').length) failed++
+                else if (test.getElementsByTagName('skipped').length) skipped++
+            }
+        }
+        def text = gameTestLog.get().asFile.getText('UTF-8')
+        def started = (text =~ /(\d+) tests are now running at position/).collect { it[1].toInteger() }
+        def completed = (text =~ /========= (\d+) GAME TESTS COMPLETE IN /).collect { it[1].toInteger() }
+        def passed = (text =~ /All (\d+) required tests passed :\)/).collect { it[1].toInteger() }
+        def requiredFailures = (text =~ /(\d+) required tests failed/).collect { it[1].toInteger() }.sum(0)
+        def optionalFailures = (text =~ /(\d+) optional tests failed/).collect { it[1].toInteger() }.sum(0)
+        def contaminated = []
+        new ZipFile(releaseJar.get().asFile).withCloseable { jar ->
+            jar.entries().each { entry ->
+                if (entry.name.startsWith('com/nullsora/latticeui_compat/gametest/') ||
+                    entry.name.startsWith('org/junit/') || entry.name.startsWith('net/minecraft/gametest/')) contaminated.add(entry.name)
+            }
+        }
+        def summary = "JUnit: discovered=${total}, passed=${total - failed - skipped}, failed=${failed}, skipped=${skipped}\n" +
+            "GameTest: started=${started}, completed=${completed}, requiredFailures=${requiredFailures}, optionalFailures=${optionalFailures}\n" +
+            "Release jar development contamination: ${contaminated}\n"
+        def output = summaryFile.get().asFile
+        output.parentFile.mkdirs()
+        output.setText(summary, 'UTF-8')
+        logger.lifecycle(summary)
+        if (total == 0 || total - failed - skipped == 0 || failed || started.size() != 1 ||
+            completed != started || passed != completed || started[0] <= 0 || requiredFailures || optionalFailures || contaminated) {
+            throw new GradleException('Full verification requires non-empty passing suites, a fresh complete GameTest run and an isolated release jar.')
+        }
     }
 }

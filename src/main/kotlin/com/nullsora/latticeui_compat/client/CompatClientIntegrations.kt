@@ -6,8 +6,8 @@ import com.nullsora.latticeui.api.ModuleRegistrationResult
 import com.nullsora.latticeui.api.client.ClientModuleRegistrationResult
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import com.nullsora.latticeui_compat.LatticeUICompat
-import com.nullsora.latticeui_compat.integration.curios.client.CuriosClientIntegration
-import com.nullsora.latticeui_compat.integration.jei.JeiBrowserIntegration
+import com.nullsora.latticeui_compat.integration.curios.binding.client.CuriosClientIntegration
+import com.nullsora.latticeui_compat.integration.jei.binding.JeiBrowserIntegration
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.bus.api.SubscribeEvent
 import net.neoforged.fml.ModList

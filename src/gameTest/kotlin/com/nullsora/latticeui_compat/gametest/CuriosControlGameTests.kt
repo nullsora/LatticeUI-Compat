@@ -2,14 +2,14 @@ package com.nullsora.latticeui_compat.gametest
 
 import com.nullsora.latticeui.api.commands.CommandFinal
 import com.nullsora.latticeui.api.commands.CommandRejection
-import com.nullsora.latticeui.api.commands.ServerCommands
-import com.nullsora.latticeui_compat.integration.curios.CuriosControls
-import com.nullsora.latticeui_compat.integration.curios.CuriosCommands
-import com.nullsora.latticeui_compat.integration.curios.CuriosControlsSnapshot
-import com.nullsora.latticeui_compat.integration.curios.CuriosIntegration
-import com.nullsora.latticeui_compat.integration.curios.CuriosNativeDisplay
-import com.nullsora.latticeui_compat.integration.curios.ReadCuriosControls
-import com.nullsora.latticeui_compat.integration.curios.SetCuriosRendering
+import com.nullsora.latticeui.api.server.commands.ServerCommands
+import com.nullsora.latticeui_compat.integration.curios.binding.server.CuriosControls
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCommands
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosControlsSnapshot
+import com.nullsora.latticeui_compat.integration.curios.binding.server.CuriosIntegration
+import com.nullsora.latticeui_compat.integration.curios.target.CuriosNativeDisplay
+import com.nullsora.latticeui_compat.integration.curios.shared.ReadCuriosControls
+import com.nullsora.latticeui_compat.integration.curios.shared.SetCuriosRendering
 import net.minecraft.core.registries.Registries
 import net.minecraft.core.NonNullList
 import net.minecraft.gametest.framework.GameTest

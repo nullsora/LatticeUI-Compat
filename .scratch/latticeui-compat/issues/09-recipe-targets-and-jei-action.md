@@ -5,7 +5,7 @@ Blocked by: 02, 08
 
 **What to build:** BD 独立单实例合成模块和目标 Adapter，联动本体 2×2 目标；用独立 JEI 动作进入通用权威填充并验证扩展性。
 
-依据：[规格](../spec.md)、[ADR 0008](../../../../latticeui-1.21.1/docs/adr/0008-generic-recipe-fill-and-jei-entry.md)。联动[本体 21](../../../../latticeui-1.21.1/.scratch/latticeui-core/issues/21-extension-inventory-lifecycle.md)，测试 B3／F1／F3／F4。
+依据：[规格](../spec.md)、[ADR 0008](../../../../docs/adr/0008-generic-recipe-fill-and-jei-entry.md)。联动[本体 21](../../../../latticeui-1.21.1/.scratch/latticeui-core/issues/21-extension-inventory-lifecycle.md)，测试 B3／F1／F3／F4。
 
 - [ ] 每布局一个 BD 合成视图，独立选合法网络，不依赖存储面板展开，不新增共享九格以外库存。
 - [ ] 真实输入、结果重算、消费／余物／奖励／补料回调保留；非当前原生 BD Menu 不能直接借其命令权限。

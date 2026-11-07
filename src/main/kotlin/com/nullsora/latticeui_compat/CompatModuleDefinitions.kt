@@ -7,8 +7,8 @@ import com.nullsora.latticeui.api.ModuleDefinition
 import com.nullsora.latticeui.api.SettingSharing
 import com.nullsora.latticeui.api.SettingsSchema
 import com.nullsora.latticeui.api.StringSetting
-import com.nullsora.latticeui.layout.LayoutKind
-import com.nullsora.latticeui.layout.ModuleGridSize
+import com.nullsora.latticeui.api.LayoutKind
+import com.nullsora.latticeui.api.ModuleGridSize
 
 /** Common display declarations contain no optional-target or Minecraft client types. */
 object CompatModuleDefinitions {

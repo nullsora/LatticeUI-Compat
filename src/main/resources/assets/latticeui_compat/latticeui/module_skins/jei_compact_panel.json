@@ -1,0 +1,11 @@
+{
+  "mode": "image",
+  "texture": "minecraft:textures/block/smooth_stone.png",
+  "textureSize": [16, 16],
+  "source": [0, 0, 16, 16],
+  "logicalSize": [162, 144],
+  "origin": [0, 0],
+  "fit": "stretch",
+  "decoration": 0,
+  "tint": "#FF405050"
+}

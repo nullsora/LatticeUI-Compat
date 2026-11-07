@@ -5,7 +5,7 @@ import net.neoforged.fml.ModList
 import com.mojang.logging.LogUtils
 import com.nullsora.latticeui.api.ModuleRegistries
 import com.nullsora.latticeui.api.ModuleRegistrationResult
-import com.nullsora.latticeui_compat.integration.curios.CuriosIntegration
+import com.nullsora.latticeui_compat.integration.curios.binding.server.CuriosIntegration
 
 @Mod(LatticeUICompat.MODID)
 class LatticeUICompat {

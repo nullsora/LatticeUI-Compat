@@ -241,7 +241,7 @@ JEI 窄桥应从浏览模块外部行为验证查询与原生状态隔离；必�
 
 目前本体类型仍是固定枚举，附加 bank 为本体随身容器定长模型，动态外部注册／槽组／填充协调尚未交付。本地未知记录休眠与独立 bank 已有先例，不能把新增 Interface 说成现成已可用。
 
-候选：Curios 9.5.1+1.21.1；SB 1.21.1-3.26.13.2214＋SC 1.21.1-1.5.16.2422；BD 0.8.0＋CompixelUI 0.1.12；JEI 19.57.0.451、19.64.0.453/.454/.455、19.69.0.456 先做发行加载与功能预检。它们不是已实测白名单，见[主源与技术门槛](../../../latticeui-1.21.1/docs/research/first-batch-compatibility-1.21.1.md)。
+候选：Curios 9.5.1+1.21.1；SB 1.21.1-3.26.13.2214＋SC 1.21.1-1.5.16.2422；BD 0.8.0＋CompixelUI 0.1.12；JEI 19.57.0.451、19.64.0.453/.454/.455、19.69.0.456 先做发行加载与功能预检。它们不是已实测白名单，见[主源与技术门槛](../../../docs/research/first-batch-compatibility-1.21.1.md)。
 
 遇加载、私有访问、Curios 外观缩减、SB 回调／容量或 BD 权威桥阻塞，记录证据并重新讨论，不自行缩减已确认范围或修改上游包。此前临时报告随断电清空，持久摘要不替代将来的运行日志。
 
@@ -266,4 +266,4 @@ JEI 窄桥应从浏览模块外部行为验证查询与原生状态隔离；必�
 | [11](issues/11-protected-regions-and-coexistence.md) | 保护范围与真实组合 | 22 |
 | [12](issues/12-first-batch-verification-and-guide.md) | 版本、人工矩阵与开发说明 | 22 |
 
-共享[术语](../../../latticeui-1.21.1/CONTEXT.md)、[ADR 0006](../../../latticeui-1.21.1/docs/adr/0006-independent-carried-slots-and-managed-authority.md)、[ADR 0008](../../../latticeui-1.21.1/docs/adr/0008-generic-recipe-fill-and-jei-entry.md)、[本体总规格](../../../latticeui-1.21.1/.scratch/latticeui-core/spec.md)。本目录按[本地 tracker](../../../latticeui-1.21.1/docs/agents/issue-tracker.md)发布；`ready-for-agent` 不是完成标记。模板接收后先读其现有说明，合并而不覆盖用户工作。
+共享[术语](../../../CONTEXT.md)、[ADR 0006](../../../docs/adr/0006-independent-carried-slots-and-managed-authority.md)、[ADR 0008](../../../docs/adr/0008-generic-recipe-fill-and-jei-entry.md)、[本体总规格](../../../latticeui-1.21.1/.scratch/latticeui-core/spec.md)。本目录按[本地 tracker](../../../docs/agents/issue-tracker.md)发布；`ready-for-agent` 不是完成标记。模板接收后先读其现有说明，合并而不覆盖用户工作。

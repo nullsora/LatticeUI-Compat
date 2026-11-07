@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "modules": {
+    "latticeui:inventory_controls": {
+      "backpack": {"variant":"standard_vertical","size":[4,7],"anchor":"TOP_LEFT","gridOffset":[1,1],"present":true,"hidden":false,"order":0,"settings":{}},
+      "shared_overlay": {"variant":"standard_vertical","size":[4,7],"anchor":"TOP_LEFT","gridOffset":[1,1],"present":true,"hidden":false,"order":0,"settings":{}}
+    },
+    "latticeui:inventory_main": {
+      "backpack": {"variant":"default","size":[18,6],"anchor":"CENTER","gridOffset":[-9,-3],"present":true,"hidden":false,"order":1,"settings":{}}
+    },
+    "latticeui:inventory_hotbar": {
+      "backpack": {"variant":"default","size":[18,2],"anchor":"CENTER","gridOffset":[-9,5],"present":true,"hidden":false,"order":2,"settings":{}}
+    },
+    "latticeui:inventory_equipment": {
+      "backpack": {"variant":"vertical","size":[2,8],"anchor":"CENTER","gridOffset":[-14,-4],"present":true,"hidden":false,"order":3,"settings":{}}
+    },
+    "latticeui:inventory_offhand": {
+      "backpack": {"variant":"default","size":[2,2],"anchor":"CENTER","gridOffset":[-13,6],"present":true,"hidden":false,"order":4,"settings":{}}
+    },
+    "latticeui:player_preview": {
+      "backpack": {"variant":"default","size":[6,8],"anchor":"CENTER","gridOffset":[11,-4],"present":true,"hidden":false,"order":5,"settings":{}}
+    },
+    "latticeui:inventory_crafting": {
+      "backpack": {"variant":"horizontal","size":[8,4],"anchor":"CENTER","gridOffset":[0,-9],"present":true,"hidden":false,"order":6,"settings":{}}
+    },
+    "latticeui:carried_shulker": {
+      "backpack": {"variant":"titled","size":[18,7],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}},
+      "shared_overlay": {"variant":"titled","size":[18,7],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}}
+    },
+    "latticeui:carried_ender": {
+      "backpack": {"variant":"titled","size":[18,7],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}},
+      "shared_overlay": {"variant":"titled","size":[18,7],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}}
+    },
+    "latticeui_compat:jei_browser": {
+      "backpack": {"variant":"compact_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{"query":""}},
+      "shared_overlay": {"variant":"compact_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{"query":""}}
+    },
+    "latticeui_compat:curios_equipment": {
+      "backpack": {"variant":"default","size":[18,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}},
+      "shared_overlay": {"variant":"default","size":[18,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}}
+    }
+  }
+}
