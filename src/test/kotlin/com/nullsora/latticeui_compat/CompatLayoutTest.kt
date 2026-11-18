@@ -25,7 +25,7 @@ class CompatLayoutTest {
         @org.junit.jupiter.api.io.TempDir directory: java.nio.file.Path,
     ) {
         val registry = com.nullsora.latticeui.api.ModuleRegistry.Builder().apply {
-            register(CompatModuleDefinitions.jeiBrowser); register(CompatModuleDefinitions.curiosEquipment)
+            register(CompatModuleDefinitions.jeiBrowser); register(CompatModuleDefinitions.curiosEquipment); register(CompatModuleDefinitions.jeiBookmarks)
         }.freeze()
         val bytes = requireNotNull(javaClass.getResourceAsStream("/examples/module-defaults.json")).use { it.readBytes() }
         java.nio.file.Files.write(directory.resolve("module-defaults.json"), bytes)

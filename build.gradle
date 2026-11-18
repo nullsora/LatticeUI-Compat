@@ -2,6 +2,8 @@ import groovy.json.JsonOutput
 import net.neoforged.gradle.userdev.runtime.tasks.ClasspathSerializer
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 import java.security.MessageDigest
 import java.util.zip.ZipFile
@@ -198,6 +200,24 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// Reuse JEI's shipped nested SDK in JUnit only. No extra Maven library, game runtime or jar input.
+def jeiTestLibrarySource = configurations.create('jeiTestEmbeddedLibrarySource') {
+    canBeConsumed = false
+    canBeResolved = true
+    extendsFrom configurations.compatMods
+}
+def prepareJeiTestLibrary = tasks.register('prepareJeiTestLibrary', ExtractJeiTestLibrary) {
+    sourceJars.from(jeiTestLibrarySource.incoming.artifactView {
+        componentFilter { id -> id instanceof ModuleComponentIdentifier && id.group == 'mezz.jei' && id.module == 'jei-1.21.1-neoforge' }
+    }.files)
+    embeddedPath.set('META-INF/jarjar/mezz_config-1.21.1-neoforge-0.6.6.jar')
+    expectedSha256.set('89761c5f0b6e7023969f080860306b1f3cf44f9ea8cae8b815986351a09354c7')
+    libraryJar.set(layout.buildDirectory.file('test-libraries/mezz_config-1.21.1-neoforge-0.6.6.jar'))
+}
+dependencies {
+    testImplementation files(prepareJeiTestLibrary.flatMap { it.libraryJar })
+}
+
 tasks.named('test', Test).configure {
     useJUnitPlatform()
     failOnNoDiscoveredTests = true
@@ -274,6 +294,29 @@ idea {
     module {
         downloadSources = true
         downloadJavadoc = true
+    }
+}
+
+abstract class ExtractJeiTestLibrary extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getSourceJars()
+    @Input abstract Property<String> getEmbeddedPath()
+    @Input abstract Property<String> getExpectedSha256()
+    @OutputFile abstract RegularFileProperty getLibraryJar()
+
+    @TaskAction
+    void extractLibrary() {
+        byte[] bytes = new ZipFile(sourceJars.singleFile).withCloseable { jar ->
+            def entry = jar.getEntry(embeddedPath.get())
+            if (entry == null) throw new GradleException("JEI does not ship required test SDK: ${embeddedPath.get()}")
+            jar.getInputStream(entry).withCloseable { it.readAllBytes() }
+        }
+        def actual = MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+        if (actual != expectedSha256.get()) throw new GradleException("Unexpected JEI embedded test SDK hash: ${actual}")
+        def output = libraryJar.get().asFile
+        output.parentFile.mkdirs()
+        output.bytes = bytes
     }
 }
 

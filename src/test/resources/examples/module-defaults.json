@@ -35,6 +35,10 @@
       "backpack": {"variant":"compact_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{"query":""}},
       "shared_overlay": {"variant":"compact_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{"query":""}}
     },
+    "latticeui_compat:jei_bookmarks": {
+      "backpack": {"variant":"pages_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}},
+      "shared_overlay": {"variant":"pages_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}}
+    },
     "latticeui_compat:curios_equipment": {
       "backpack": {"variant":"default","size":[18,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}},
       "shared_overlay": {"variant":"default","size":[18,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}}

@@ -6,10 +6,14 @@ import com.mojang.logging.LogUtils
 import com.nullsora.latticeui.api.ModuleRegistries
 import com.nullsora.latticeui.api.ModuleRegistrationResult
 import com.nullsora.latticeui_compat.integration.curios.binding.server.CuriosIntegration
+import com.nullsora.latticeui_compat.client.CompatClientConfig
+import net.neoforged.fml.ModContainer
+import net.neoforged.fml.config.ModConfig
 
 @Mod(LatticeUICompat.MODID)
-class LatticeUICompat {
+class LatticeUICompat(modContainer: ModContainer) {
     init {
+        modContainer.registerConfig(ModConfig.Type.CLIENT, CompatClientConfig.SPEC, "latticeui_compat-client.toml")
         if (ModList.get().isLoaded("curios")) {
             when (val result = ModuleRegistries.register(CompatModuleDefinitions.curiosEquipment)) {
                 is ModuleRegistrationResult.Registered -> {

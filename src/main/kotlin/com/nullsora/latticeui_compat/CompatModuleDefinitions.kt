@@ -36,4 +36,16 @@ object CompatModuleDefinitions {
             ModuleGridSize(18, 22), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 22),
         ))),
     )
+
+    val jeiBookmarks = ModuleDefinition(
+        id = "latticeui_compat:jei_bookmarks",
+        titleTranslationKey = "screen.latticeui_compat.module.jei_bookmarks",
+        contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
+        instances = InstancePolicy.SINGLE,
+        variants = listOf("pages_top", "pages_bottom").map { id ->
+            DisplayVariant(id, "screen.latticeui_compat.jei_bookmarks.variant.$id", FootprintSpec.Resizable(
+                ModuleGridSize(8, 8), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 16),
+            ))
+        },
+    )
 }

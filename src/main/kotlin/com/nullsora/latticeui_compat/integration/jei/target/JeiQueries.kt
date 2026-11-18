@@ -389,6 +389,23 @@ object JeiQueries {
         }
     }
 
+    /** Bookmark matching is independent of enumeration and is never a page-open action. */
+    fun bookmarkActionForKey(key: InputConstants.Key): EntryCallResult<Boolean> {
+        requireClientThread()
+        val current = currentBinding() ?: return EntryCallResult.Stale
+        return try {
+            val matches = JeiTypedEntries.bookmarkActionForKey(current.runtime, key)
+            if (currentBinding() !== current) EntryCallResult.Stale else EntryCallResult.Completed(matches)
+        } catch (error: Throwable) {
+            entryFailure(error)
+        }
+    }
+
+    /** Uses only the public manager; enumeration bridge failure is not a page-open action. */
+    fun toggleBookmark(result: QueryResult.Ready, index: Int): EntryCallResult<Boolean> = entryCall(result, index) { current, ingredient ->
+        JeiTypedEntries.toggleBookmark(current.runtime, ingredient)
+    }
+
     /**
      * Invoke only on real user input; the caller owns any host/page-return qualification.
      * Completed means the public Focus/show call returned, NOT that a page opened or its parent
@@ -400,19 +417,11 @@ object JeiQueries {
 
     /** Fixed .456 rich tooltip, built and drawn in this same guarded call, never retained. */
     fun drawTooltip(result: QueryResult.Ready, index: Int, graphics: GuiGraphics, screenX: Int, screenY: Int): EntryCallResult<Unit> = entryCall(result, index) { current, ingredient ->
-        drawTooltip(current.runtime, ingredient, graphics, screenX, screenY)
+        drawTooltip(current.runtime, ingredient, graphics, screenX, screenY) { currentBinding() === current && result.stamp == stamp() }
     }
 
-    private fun <T> drawTooltip(runtime: IJeiRuntime, ingredient: ITypedIngredient<T>, graphics: GuiGraphics, x: Int, y: Int) {
-        val client = Minecraft.getInstance()
-        val manager = runtime.ingredientManager
-        val renderer = manager.getIngredientRenderer(ingredient.type)
-        val tooltip = JeiTooltip()
-        val flag = if (client.options.advancedItemTooltips) TooltipFlag.ADVANCED else TooltipFlag.NORMAL
-        renderer.getTooltip(tooltip, ingredient.ingredient, Item.TooltipContext.of(client.level), client.player, flag)
-        // Explicit current manager/renderer overload: no ItemStack coercion and no retained
-        // renderer. Upstream adds its native font, mod name and rich tooltip components.
-        tooltip.draw(graphics, x, y, ingredient, renderer, manager)
+    private fun <T> drawTooltip(runtime: IJeiRuntime, ingredient: ITypedIngredient<T>, graphics: GuiGraphics, x: Int, y: Int, isCurrent: () -> Boolean) {
+        JeiTypedEntries.drawTooltip(runtime, ingredient, graphics, x, y, isCurrent)
     }
 
     private fun <T> entryCall(result: QueryResult.Ready, index: Int, action: (Binding, ITypedIngredient<*>) -> T): EntryCallResult<T> {
@@ -438,25 +447,22 @@ object JeiQueries {
 
     // Generic capture retains fluids/custom types without casting ingredients to ItemStack/Any.
     private fun <T> dimensions(runtime: IJeiRuntime, ingredient: ITypedIngredient<T>): IngredientDimensions {
-        val renderer = runtime.ingredientManager.getIngredientRenderer(ingredient.type)
-        return IngredientDimensions(renderer.width, renderer.height)
+        return JeiTypedEntries.dimensions(runtime, ingredient)
     }
 
     private fun <T> render(runtime: IJeiRuntime, ingredient: ITypedIngredient<T>, graphics: GuiGraphics, x: Int, y: Int) {
-        runtime.ingredientManager.getIngredientRenderer(ingredient.type).render(graphics, ingredient.ingredient, x, y)
+        JeiTypedEntries.render(runtime, ingredient, graphics, x, y)
     }
 
     private fun <T> tooltipFont(runtime: IJeiRuntime, ingredient: ITypedIngredient<T>): Font =
         runtime.ingredientManager.getIngredientRenderer(ingredient.type).getFontRenderer(Minecraft.getInstance(), ingredient.ingredient)
 
     private fun <T> tooltip(runtime: IJeiRuntime, ingredient: ITypedIngredient<T>, builder: ITooltipBuilder, context: Item.TooltipContext, player: Player?, flag: TooltipFlag) {
-        runtime.ingredientManager.getIngredientRenderer(ingredient.type).getTooltip(builder, ingredient.ingredient, context, player, flag)
+        JeiTypedEntries.tooltip(runtime, ingredient, builder, context, player, flag)
     }
 
     private fun <T> show(runtime: IJeiRuntime, ingredient: ITypedIngredient<T>, action: NativeQueryAction) {
-        val role = if (action == NativeQueryAction.RECIPES) RecipeIngredientRole.OUTPUT else RecipeIngredientRole.INPUT
-        val focus = runtime.jeiHelpers.focusFactory.createFocus(role, ingredient)
-        runtime.recipesGui.show(focus)
+        JeiTypedEntries.show(runtime, ingredient, action)
     }
 
     private fun stamp() = QueryStamp(runtimeGeneration, dataRevision)

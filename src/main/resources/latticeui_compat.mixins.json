@@ -1,10 +1,12 @@
 {
-  "required": true,
+  "required": false,
+  "minVersion": "0.8",
   "package": "com.nullsora.latticeui_compat.mixin",
+  "plugin": "com.nullsora.latticeui_compat.mixin.CompatMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "injectors": {
-    "defaultRequire": 1
+    "defaultRequire": 0
   },
   "overwrites": {
     "requireAnnotations": true

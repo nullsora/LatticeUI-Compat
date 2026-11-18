@@ -33,10 +33,10 @@ public final class RealClientHost implements AutoCloseable {
     public boolean drag(double x, double y, int button, double dx, double dy) { return content.drag(x, y, button, dx, dy, () -> false); }
     public boolean scroll(double x, double y, double sy) { return content.scroll(x, y, 0.0, sy, () -> false); }
     public boolean key(int code, int scan, int mods, double x, double y) {
-        return content.key(code, scan, mods, x, y, false, () -> Unit.INSTANCE, false, () -> false);
+        return content.key(code, scan, mods, x, y, false, () -> Unit.INSTANCE, false, false, () -> false);
     }
     public boolean keyRelease(int code, int scan, int mods) { return content.keyRelease(code, scan, mods, false); }
-    public boolean character(char character) { return content.character(character, 0, () -> false); }
+    public boolean character(char character) { return content.character(character, 0, false, () -> false); }
     public void moduleOwner() { owner = UiSurface.MODULE; }
     public void controlsOwner() { owner = UiSurface.CONTROLS; }
     public void managementOwner() { owner = UiSurface.MANAGEMENT; }

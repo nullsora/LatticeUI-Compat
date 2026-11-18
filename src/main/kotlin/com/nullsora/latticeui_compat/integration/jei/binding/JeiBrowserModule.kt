@@ -272,7 +272,7 @@ class JeiBrowserModule private constructor(
                 return ModuleInputReply(consumed = true)
             }
             if (textFocused || live.focus == ModuleFocus.TEXT) return ModuleInputReply(consumed = true, focus = ModuleFocusRequest.CLEAR)
-            return nativeAction(ModulePointer(event.x, event.y), live) { queries.actionForMouse(event) }
+            return nativeAction(ModulePointer(event.x, event.y), live, { queries.actionForMouse(event) }, { queries.bookmarkForMouse(event) })
         }
         if (event is ModuleInput.PointerDragged && event.button == 0 && selecting && textFocused) {
             caret = caretAt(event.x)
@@ -419,32 +419,47 @@ class JeiBrowserModule private constructor(
 
     private fun nativeKey(input: ModuleInput.KeyPressed, state: ModuleClientSnapshot): ModuleInputReply {
         val pointer = input.pointer ?: return ModuleInputReply()
-        return nativeAction(pointer, state) { queries.actionForInput(input) }
+        return nativeAction(pointer, state, { queries.actionForInput(input) }, { queries.bookmarkForInput(input) })
     }
 
-    private fun nativeAction(pointer: ModulePointer, state: ModuleClientSnapshot, match: () -> EntryCallResult<NativeQueryAction?>): ModuleInputReply {
+    private fun nativeAction(pointer: ModulePointer, state: ModuleClientSnapshot, match: () -> EntryCallResult<NativeQueryAction?>,
+                             bookmarkMatch: () -> EntryCallResult<Boolean>): ModuleInputReply {
+        val serial = frameSerial
         if (contentError != null) return ModuleInputReply()
         val ready = result as? QueryResult.Ready ?: return ModuleInputReply()
         if (lastQueryTick != state.clientTick || !queries.isCurrent(ready)) return ModuleInputReply()
         val index = ingredientAt(ready, state, pointer) ?: return ModuleInputReply()
         if (result !== ready || !queries.isCurrent(ready)) return ModuleInputReply()
         val matched = match() as? EntryCallResult.Completed<NativeQueryAction?> ?: return ModuleInputReply()
-        val action = matched.value ?: return ModuleInputReply()
+        val action = matched.value
+        val bookmark = action == null && (bookmarkMatch() as? EntryCallResult.Completed)?.value == true
+        if (action == null && !bookmark) return ModuleInputReply()
 
         // A helper may synchronously invalidate content or the host. Never open using geometry,
         // settings or query data that changed while the current event was being resolved.
         val live = context.snapshot() ?: return ModuleInputReply(consumed = true)
-        if (closed || textFocused || live.focus == ModuleFocus.TEXT || live.mode != LayoutMode.USE ||
+        if (!queries.isCurrent(ready) || closed || serial != frameSerial || textFocused || live.focus == ModuleFocus.TEXT || live.mode != LayoutMode.USE ||
             live.width != state.width || live.height != state.height || live.variantId != state.variantId || live.clientTick != state.clientTick ||
             live.contentRevision != state.contentRevision || live.settings.revision != state.settings.revision ||
-            result !== ready || !queries.isCurrent(ready)) return ModuleInputReply(consumed = true)
+            result !== ready) return ModuleInputReply(consumed = true)
 
+        if (bookmark) {
+            when (val call = queries.toggleBookmark(ready, index)) {
+                is EntryCallResult.Completed -> changed()
+                // The target reports helper faults. A failed bookmark mutation does not invalidate
+                // independent query/navigation capability; consume this input without blocking it.
+                is EntryCallResult.Failed -> changed()
+                EntryCallResult.Stale -> discardResult()
+            }
+            return ModuleInputReply(consumed = true)
+        }
+        val pageAction = action ?: return ModuleInputReply()
         openingPage = true
         val page = try { context.openNativePage(Runnable {
             // The host owns input authorization/transition. This callback is synchronous, and
             // the query helper independently validates the current typed snapshot before show.
             if (!closed && result === ready && queries.isCurrent(ready)) {
-                when (queries.open(ready, index, action)) {
+                when (queries.open(ready, index, pageAction)) {
                     is EntryCallResult.Completed -> Unit
                     else -> if (result === ready) discardResult()
                 }
