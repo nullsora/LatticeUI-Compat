@@ -11,7 +11,6 @@ import com.nullsora.latticeui.api.client.ModuleAvailability
 import com.nullsora.latticeui.api.LayoutKind
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.ResourceLocation
 
 /** Tick owns native progress. Reads/listeners must never query, probe, or depend on an instance. */
 class JeiBrowserAvailability(
@@ -48,16 +47,13 @@ class JeiBrowserAvailability(
 
 /** Call at client setup, only with JEI present, after the common module definition is registered. */
 object JeiBrowserIntegration {
-    private val skins = mapOf("compact_top" to ResourceLocation.parse("latticeui_compat:jei_compact_panel"))
     @JvmStatic
     fun registerClient(): ClientModuleRegistrationResult = ClientModules.register(
         CompatModuleDefinitions.jeiBrowser.id, JeiBrowserModule.factory(), JeiBrowserAvailability(),
-        variantSkins = skins,
     )
 
     /** The same public registration path for an explicitly supplied, not-yet-frozen directory. */
     fun registerClient(registry: ClientModuleRegistry.Builder, availability: ClientModuleAvailability): ClientModuleRegistrationResult = registry.register(
         CompatModuleDefinitions.jeiBrowser.id, JeiBrowserModule.factory(), availability,
-        variantSkins = skins,
     )
 }

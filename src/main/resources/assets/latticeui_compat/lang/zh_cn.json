@@ -7,6 +7,7 @@
   "screen.latticeui_compat.module_tab": "附属",
   "screen.latticeui_compat.module.jei_browser": "JEI 浏览",
   "screen.latticeui_compat.module.jei_bookmarks": "JEI 书签",
+  "screen.latticeui_compat.jei.edit_hint": "内容在使用模式显示",
   "screen.latticeui_compat.jei_bookmarks.variant.pages_top": "顶部分页栏",
   "screen.latticeui_compat.jei_bookmarks.variant.pages_bottom": "底部分页栏",
   "screen.latticeui_compat.jei_bookmarks.waiting": "等待 JEI 书签",

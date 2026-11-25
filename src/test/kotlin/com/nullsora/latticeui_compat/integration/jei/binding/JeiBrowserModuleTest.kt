@@ -1,4 +1,5 @@
 package com.nullsora.latticeui_compat.integration.jei.binding
+import com.google.gson.JsonParser
 import com.nullsora.latticeui.client.extensions.settings.settingsPort
 import com.nullsora.latticeui.client.session.scope.LayoutEnvironment
 
@@ -31,6 +32,7 @@ import mezz.jei.api.ingredients.ITypedIngredient
 import mezz.jei.common.ingredients.TypedIngredient
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.KeyMapping
+import net.minecraft.network.chat.Component
 import net.neoforged.neoforge.client.settings.KeyConflictContext
 import net.neoforged.neoforge.client.settings.KeyModifier
 import java.nio.file.Path
@@ -290,13 +292,17 @@ class JeiBrowserModuleTest {
         val highlighted = mutableListOf<JeiBrowserCell>()
         val tooltips = mutableListOf<Triple<Int, Int, Int>>()
         val delayed = mutableListOf<(JeiBrowserTooltipSurface) -> Unit>()
+        val editTitles = mutableListOf<Component>()
+        var searchAndPageChrome = 0
         var duringPaint: () -> Unit = {}
-        val surface = object : JeiBrowserSurface {
-            override val state get() = host.snapshot()
+        var borrowedState: ModuleClientSnapshot? = null
+        val surface = object : JeiBrowserSurface, JeiEditPlaceholderSurface {
+            override val state get() = borrowedState ?: host.snapshot()
             override var pointer: ModulePointer? = ModulePointer(30.0, 32.0)
             override val screenMouseX = 530
             override val screenMouseY = 732
-            override fun chrome(view: JeiBrowserView) = Unit
+            override fun chrome(view: JeiBrowserView) { searchAndPageChrome++ }
+            override fun editPlaceholder(title: Component) { editTitles += title }
             override fun highlight(cell: JeiBrowserCell) { highlighted += cell }
             override fun ingredient(result: QueryResult.Ready, cell: JeiBrowserCell): EntryCallResult<Unit> {
                 painted += cell
@@ -330,15 +336,32 @@ class JeiBrowserModuleTest {
             module.draw(surface)
             assertTrue(highlighted.isEmpty())
             surface.pointer = ModulePointer(30.0, 32.0)
+            val beforeEdit = listOf(searchAndPageChrome, painted.size, delayed.size, queries.queryCount, queries.currentChecks)
+            borrowedState = host.snapshot()
             host.mode = LayoutMode.EDIT
+            module.draw(surface) // Neither mode may draw using an already borrowed stale USE frame.
+            assertTrue(editTitles.isEmpty())
+            borrowedState = null
+            module.draw(surface)
+            host.tick(module, 53)
             module.draw(surface)
             assertTrue(highlighted.isEmpty())
+            assertEquals(listOf(Component.translatable("screen.latticeui_compat.module.jei_browser"),
+                Component.translatable("screen.latticeui_compat.module.jei_browser")), editTitles)
+            assertEquals(beforeEdit, listOf(searchAndPageChrome, painted.size, delayed.size, queries.queryCount, queries.currentChecks),
+                "EDIT draws no search, page chrome, typed content or tooltip and does no query work")
             host.mode = LayoutMode.USE
+            host.tick(module, 54)
+            module.draw(surface)
+            assertEquals(beforeEdit[0] + 1, searchAndPageChrome)
+            assertEquals(beforeEdit[1] + 2, painted.size, "USE restores the typed catalogue")
+            assertEquals(2, editTitles.size, "USE does not paint the edit placeholder")
+            highlighted.clear()
             queries.valid = false
             module.draw(surface)
             assertTrue(highlighted.isEmpty())
             queries.valid = true
-            host.tick(module, 53)
+            host.tick(module, 55)
             duringPaint = {
                 host.variantId = "compact_bottom"
                 module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
@@ -347,6 +370,25 @@ class JeiBrowserModuleTest {
             module.draw(surface)
             assertTrue(highlighted.isEmpty(), "A renderer callback cannot leave an old-layout highlight alive after same-bounds variant invalidation")
         } finally { module.close(); layout.close() }
+    }
+
+    @Test
+    fun `shared edit labels center the title and omit the hint when either dimension is too small`() {
+        assertEquals(JeiEditLabelLayout(112, 9, 21), jeiEditLabelLayout(120, 40, 9, 96))
+        assertEquals(JeiEditLabelLayout(64, 15, null), jeiEditLabelLayout(72, 40, 9, 96))
+        assertEquals(JeiEditLabelLayout(112, 9, null), jeiEditLabelLayout(120, 28, 9, 96))
+        assertEquals(null, jeiEditLabelLayout(8, 40, 9, 96))
+        assertEquals(null, jeiEditLabelLayout(120, 16, 9, 96))
+    }
+
+    @Test
+    fun `shared edit hint is localized in both languages`() {
+        for ((locale, hint) in mapOf("en_us" to "Content shown in Use mode", "zh_cn" to "内容在使用模式显示")) {
+            val lang = javaClass.getResourceAsStream("/assets/latticeui_compat/lang/$locale.json")!!.reader().use {
+                JsonParser.parseReader(it).asJsonObject
+            }
+            assertEquals(hint, lang[JEI_EDIT_HINT].asString)
+        }
     }
 
     @Test
@@ -963,6 +1005,7 @@ class JeiBrowserModuleTest {
         val mouseInputs = mutableListOf<Pair<Int, Int>>()
         private var tick = 0L
         var queryCount = 0
+        var currentChecks = 0
         var valid = true
         var nativeWidth = 16
         var nativeHeight = 16
@@ -980,7 +1023,10 @@ class JeiBrowserModuleTest {
             return QueryResult.Ready.fromMaterialized(QueryStamp(generation, tick), entries)
         }
 
-        override fun isCurrent(result: QueryResult.Ready): Boolean = available && valid && result.stamp == QueryStamp(generation, tick)
+        override fun isCurrent(result: QueryResult.Ready): Boolean {
+            currentChecks++
+            return available && valid && result.stamp == QueryStamp(generation, tick)
+        }
 
         override fun dimensions(result: QueryResult.Ready, index: Int): EntryCallResult<IngredientDimensions> {
             dimensionCalls++

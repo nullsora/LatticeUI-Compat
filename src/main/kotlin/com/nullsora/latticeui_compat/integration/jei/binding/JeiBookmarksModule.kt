@@ -255,7 +255,12 @@ class JeiBookmarksModule private constructor(
         val state = context.snapshot() ?: return
         if (state != surface.state) return
         val serial = ++frameSerial
+        if (state.mode == LayoutMode.EDIT) {
+            (surface as? JeiEditPlaceholderSurface)?.editPlaceholder(Component.translatable("screen.latticeui_compat.module.jei_bookmarks"))
+            return
+        }
         val view = view()
+        if (context.snapshot()?.mode != LayoutMode.USE) return
         surface.chrome(view)
         val current = snapshot ?: return
         fun currentDrawing() = bookmarks.isCurrent(current) && !closed && serial == frameSerial && context.snapshot() == state &&

@@ -29,7 +29,7 @@ public final class RealClientHost implements AutoCloseable {
 
     public void tick(long token) { content.getRuntime().tick(token); }
     public boolean press(double x, double y, int button) { return content.press(x, y, button, () -> false); }
-    public boolean release(double x, double y, int button) { return content.release(x, y, button, false, () -> false); }
+    public boolean release(double x, double y, int button) { return content.release(x, y, button, false, false, () -> false); }
     public boolean drag(double x, double y, int button, double dx, double dy) { return content.drag(x, y, button, dx, dy, () -> false); }
     public boolean scroll(double x, double y, double sy) { return content.scroll(x, y, 0.0, sy, () -> false); }
     public boolean key(int code, int scan, int mods, double x, double y) {

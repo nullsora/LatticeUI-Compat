@@ -20,6 +20,7 @@ import com.nullsora.latticeui.api.client.PageOpenResult
 import com.nullsora.latticeui.layout.LayoutMode
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import mezz.jei.api.ingredients.IIngredientType
+import net.minecraft.network.chat.Component
 import org.lwjgl.glfw.GLFW
 import java.util.IdentityHashMap
 
@@ -107,13 +108,19 @@ class JeiBrowserModule private constructor(
         val state = context.snapshot() ?: return
         val frameState = surface.state
         if (frameState.width != state.width || frameState.height != state.height || frameState.variantId != state.variantId ||
-            frameState.contentRevision != state.contentRevision || frameState.settings.revision != state.settings.revision) return
+            frameState.contentRevision != state.contentRevision || frameState.settings.revision != state.settings.revision ||
+            frameState.mode != state.mode) return
+        if (state.mode == LayoutMode.EDIT) {
+            (surface as? JeiEditPlaceholderSurface)?.editPlaceholder(Component.translatable("screen.latticeui_compat.module.jei_browser"))
+            return
+        }
         val presentation = view()
+        if (context.snapshot()?.mode != LayoutMode.USE) return
         surface.chrome(presentation)
         val ready = result as? QueryResult.Ready ?: return
-        if (state.mode != LayoutMode.USE || surface.state.mode != LayoutMode.USE || contentError != null ||
+        if (surface.state.mode != LayoutMode.USE || contentError != null ||
             lastQueryTick != state.clientTick || surface.state.clientTick != state.clientTick ||
-             surface.state.width != state.width || surface.state.height != state.height || surface.state.variantId != state.variantId || !queries.isCurrent(ready)) return
+              surface.state.width != state.width || surface.state.height != state.height || surface.state.variantId != state.variantId || !queries.isCurrent(ready)) return
         fun currentDrawing(): Boolean {
             val live = context.snapshot() ?: return false
             return !closed && serial == frameSerial && result === ready && live.mode == LayoutMode.USE &&
@@ -125,7 +132,14 @@ class JeiBrowserModule private constructor(
             if (!currentDrawing()) return
             when (val call = surface.ingredient(ready, cell)) {
                 is EntryCallResult.Completed -> Unit
-                is EntryCallResult.Failed -> { block(ready, "Renderer failed: ${call.detail}"); surface.chrome(view()); return }
+                is EntryCallResult.Failed -> {
+                    block(ready, "Renderer failed: ${call.detail}")
+                    if (context.snapshot()?.mode == LayoutMode.USE) {
+                        val errorView = view()
+                        if (context.snapshot()?.mode == LayoutMode.USE) surface.chrome(errorView)
+                    }
+                    return
+                }
                 EntryCallResult.Stale -> { discardResult(); return }
             }
         }

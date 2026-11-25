@@ -12,13 +12,20 @@ import com.nullsora.latticeui.shared.layout.LayoutScope
 import com.nullsora.latticeui.client.storage.layout.LayoutStore
 import com.nullsora.latticeui.client.storage.layout.LayoutTransferResult
 import com.nullsora.latticeui.api.ModuleGridSize
+import com.nullsora.latticeui.layout.ModuleSize
+import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.network.chat.Component
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.api.io.TempDir
+import org.lwjgl.glfw.GLFW.*
 
 class CompatLayoutTest {
     @org.junit.jupiter.api.Test fun `documented full defaults template loads unchanged with all actual definitions`(
@@ -63,6 +70,84 @@ class CompatLayoutTest {
     }
 
     @TempDir lateinit var directory: Path
+
+    @TestFactory fun `actual JEI and Curios definitions edit in two grid unit steps through the real panel and file`() =
+        listOf(CompatModuleDefinitions.jeiBrowser, CompatModuleDefinitions.curiosEquipment).flatMap { definition ->
+            LayoutKind.entries.map { kind -> DynamicTest.dynamicTest("${definition.id} ${kind.name}") {
+                GridEditingPanelFixture.withNativeWidgets {
+                    val registry = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(definition) }.freeze()
+                    val type = requireNotNull(registry.find(definition.id))
+                    val store = LayoutStore(directory.resolve("${definition.id.substringAfter(':')}-${kind.fileId}"), registry = registry)
+                    val scope = LayoutEnvironment.singleplayer(directory.resolve("world"))
+                    val layout = store.open(scope, kind).also { it.resize(1400, 900); it.setMode(LayoutMode.EDIT) }
+                    try {
+                        val id = requireNotNull(layout.addModule(type)).instanceId
+                        fun view() = layout.moduleViews.single { it.instanceId == id }
+                        val isJei = definition == CompatModuleDefinitions.jeiBrowser
+                        assertEquals(if (isJei) ModuleSize(162, 144) else ModuleSize(162, 198), view().size)
+                        assertTrue(store.saveEdit(layout))
+                        var saveAllowed = true
+                        GridEditingPanelFixture(layout) { saveAllowed && store.saveEdit(layout) }.use { panel ->
+                            panel.select(requireNotNull(view().displayBounds))
+                            fun field(key: String) = panel.widgets().filterIsInstance<EditBox>().single {
+                                it.message == Component.translatable("screen.latticeui.inplace.$key")
+                            }
+                            fun plus(key: String) = panel.widgets().filterIsInstance<Button>().single {
+                                it.y == field(key).y && it.message == Component.literal("+")
+                            }
+                            assertEquals("18", field("width").value)
+                            assertEquals(if (isJei) "16" else "22", field("height").value)
+                            assertEquals(Component.translatable("latticeui.configuration.defaults.size_range",
+                                if (isJei) 8 else 18, 64, if (isJei) 8 else 22, 64, 2, 2), panel.tooltip(field("width")))
+                            assertEquals(Component.translatable("screen.latticeui.inplace.step", field("width").message, "+2",
+                                Component.translatable("screen.latticeui.inplace.grid_unit")), panel.tooltip(plus("width")))
+                            panel.click(plus("width"))
+                            assertEquals(180, view().size.width, "one button step remains 2 layout grid units, not 2 GUI pixels or item slots")
+                            panel.enter(field("height"), if (isJei) "19" else "25")
+                            assertEquals(if (isJei) 162 else 216, view().size.height, "the original two-unit legal lattice and lower tie remain in effect")
+                            if (isJei) {
+                                fun label(id: String) = Component.translatable("screen.latticeui.inplace.variant_size",
+                                    Component.translatable("screen.latticeui_compat.jei_browser.variant.$id"), 20, 18)
+                                val owner = panel.choiceFields().first()
+                                assertEquals(label("compact_top"), owner.message)
+                                panel.click(owner)
+                                assertEquals(listOf("compact_top", "compact_bottom", "roomy_top", "roomy_bottom").map(::label),
+                                    panel.choiceItems().map { it.message })
+                                assertTrue(panel.key(GLFW_KEY_DOWN)); assertTrue(panel.key(GLFW_KEY_ENTER)); panel.rebuild()
+                                assertEquals("compact_bottom", view().variantId)
+                                assertEquals(ModuleSize(180, 162), view().size)
+                            }
+                            val before = view().size
+                            val file = store.path(scope, kind)
+                            val bytes = Files.readAllBytes(file)
+                            saveAllowed = false
+                            panel.enter(field("width"), "22")
+                            assertEquals(before, view().size)
+                            org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, Files.readAllBytes(file))
+                            saveAllowed = true
+                            panel.enter(field("width"), "22")
+                            assertEquals(198, view().size.width)
+                            val reopened = store.open(scope, kind)
+                            try {
+                                assertEquals(view().size, reopened.moduleViews.single().size)
+                                assertEquals(view().variantId, reopened.moduleViews.single().variantId)
+                            } finally { reopened.close() }
+                        }
+                    } finally { layout.close() }
+                }
+            } }
+        }
+
+    @Test
+    fun `bookmark pagination variants list top before bottom and keep the same default in both layouts`() {
+        val definition = CompatModuleDefinitions.jeiBookmarks
+        val registry = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(definition) }.freeze()
+        val type = requireNotNull(registry.find(definition.id))
+        for (kind in LayoutKind.entries) {
+            assertEquals(listOf("pages_top", "pages_bottom"), type.variantsFor(kind).map { it.stableId })
+            assertEquals("pages_top", type.defaultVariantFor(kind).stableId)
+        }
+    }
 
     @Test
     fun `browser instances save and share raw queries without sharing state across layouts`() {

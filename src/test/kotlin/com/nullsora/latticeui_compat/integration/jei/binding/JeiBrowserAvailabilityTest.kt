@@ -12,26 +12,16 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import net.minecraft.resources.ResourceLocation
-import java.nio.file.Files
-import java.nio.file.Path
-import com.google.gson.JsonParser
 
 class JeiBrowserAvailabilityTest {
-    @Test fun `actual browser compact variant registers a shipped image skin while other variants retain tiled`() {
+    @Test fun `all browser variants use the shared default skin`() {
         val common = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(CompatModuleDefinitions.jeiBrowser) }.freeze()
         val clients = ClientModuleRegistry.Builder(common)
         assertTrue(JeiBrowserIntegration.registerClient(clients, JeiBrowserAvailability { QueryBridgeState.NoRuntime }) is ClientModuleRegistrationResult.Registered)
         val registered = requireNotNull(clients.freeze().find(CompatModuleDefinitions.jeiBrowser.id))
-        val id = ResourceLocation.parse("latticeui_compat:jei_compact_panel")
-        assertEquals(id, registered.skinFor("compact_top"), "real client registration must opt this variant into image, not a test-only resolver")
-        assertEquals(null, registered.skinFor("roomy_top"))
-        val path = Path.of("src/main/resources/assets", id.namespace, "latticeui/module_skins", id.path + ".json")
-        assertTrue(Files.isRegularFile(path), "descriptor must ship in the real resource source set")
-        val json = JsonParser.parseString(Files.readString(path)).asJsonObject
-        assertEquals("image", json["mode"].asString)
-        assertEquals("stretch", json["fit"].asString, "resizable variant explicitly opts into adapting this non-slot background")
-        assertEquals("minecraft:textures/block/smooth_stone.png", json["texture"].asString)
+        for (variant in CompatModuleDefinitions.jeiBrowser.variants) {
+            assertEquals(null, registered.skinFor(variant.id), "${variant.id} must use the same default tiled skin as the other browser variants")
+        }
     }
 
     @Test

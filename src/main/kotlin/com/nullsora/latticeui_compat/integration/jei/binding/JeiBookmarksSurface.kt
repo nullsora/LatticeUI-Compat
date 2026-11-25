@@ -23,13 +23,16 @@ fun interface JeiBookmarksTooltipSurface {
     fun entry(snapshot: BookmarkSnapshot, entry: BookmarkEntry, screenX: Int, screenY: Int): EntryCallResult<Unit>
 }
 
-internal class NativeJeiBookmarksSurface(private val frame: ModuleRenderFrame, private val bookmarks: JeiBookmarks) : JeiBookmarksSurface {
+internal class NativeJeiBookmarksSurface(private val frame: ModuleRenderFrame, private val bookmarks: JeiBookmarks) :
+    JeiBookmarksSurface, JeiEditPlaceholderSurface {
     override val state get() = frame.state
     override val pointer get() = if (frame.hovered) ModulePointer(frame.mouseX, frame.mouseY) else null
     override val screenMouseX get() = frame.screenMouseX.toInt()
     override val screenMouseY get() = frame.screenMouseY.toInt()
+    override fun editPlaceholder(title: Component) = frame.drawJeiEditPlaceholder(title)
     override fun chrome(view: JeiBookmarksView) {
         val gui = frame.gui
+        gui.drawJeiPanelBackground(state.width, state.height)
         val font = Minecraft.getInstance().font
         val plan = view.layout ?: return
         fun button(rect: JeiBrowserRect, label: String, enabled: Boolean) {

@@ -24,6 +24,7 @@ object CompatModuleDefinitions {
                 ModuleGridSize(8, 8), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 16),
             ))
         },
+        defaultVariantId = "compact_top",
         settings = SettingsSchema(1, listOf(jeiQuery)),
     )
 
@@ -47,5 +48,6 @@ object CompatModuleDefinitions {
                 ModuleGridSize(8, 8), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 16),
             ))
         },
+        defaultVariantId = "pages_top",
     )
 }

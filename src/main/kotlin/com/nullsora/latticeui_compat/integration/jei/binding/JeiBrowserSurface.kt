@@ -8,6 +8,7 @@ import com.nullsora.latticeui.api.client.ModulePointer
 import com.nullsora.latticeui.api.client.ModuleRenderFrame
 import com.nullsora.latticeui.api.client.ModuleTooltip
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.network.chat.Component
 
 /** Borrowed drawing seam. The production surface wraps one core frame, never a stored GUI. */
@@ -27,16 +28,18 @@ fun interface JeiBrowserTooltipSurface {
 }
 
 /** Only instantiated for the borrowed core frame; no Minecraft or graphics in static init. */
-internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, private val queries: JeiBrowserQueries) : JeiBrowserSurface {
+internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, private val queries: JeiBrowserQueries) :
+    JeiBrowserSurface, JeiEditPlaceholderSurface {
     override val state get() = frame.state
     override val pointer get() = if (frame.hovered) ModulePointer(frame.mouseX, frame.mouseY) else null
     override val screenMouseX get() = frame.screenMouseX.toInt()
     override val screenMouseY get() = frame.screenMouseY.toInt()
+    override fun editPlaceholder(title: Component) = frame.drawJeiEditPlaceholder(title)
 
     override fun chrome(view: JeiBrowserView) {
         val gui = frame.gui
         val font = Minecraft.getInstance().font
-        gui.fill(0, 0, state.width, state.height, 0xE0202429.toInt())
+        gui.drawJeiPanelBackground(state.width, state.height)
         val plan = view.layout
         val search = plan?.search
         val textX = (search?.x ?: 4) + 2
@@ -104,4 +107,44 @@ internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, pri
     override fun tooltip(draw: (JeiBrowserTooltipSurface) -> Unit): Boolean = frame.tooltip(ModuleTooltip { gui ->
         draw(JeiBrowserTooltipSurface { result, index, x, y -> queries.tooltip(result, index, gui, x, y) })
     })
+}
+
+/** Shared tint inside the tiled module skin; its outer edge remains owned by the host. */
+internal fun GuiGraphics.drawJeiPanelBackground(width: Int, height: Int) {
+    fill(0, 0, width, height, 0xE0202429.toInt())
+}
+
+/** Neither the edit placeholder nor its drawing seam has access to JEI content. */
+internal interface JeiEditPlaceholderSurface {
+    fun editPlaceholder(title: Component)
+}
+
+internal const val JEI_EDIT_HINT = "screen.latticeui_compat.jei.edit_hint"
+
+internal data class JeiEditLabelLayout(val textWidth: Int, val titleY: Int, val hintY: Int?)
+
+internal fun jeiEditLabelLayout(width: Int, height: Int, lineHeight: Int, hintWidth: Int): JeiEditLabelLayout? {
+    val padding = 4
+    val gap = 3
+    val textWidth = width - 2 * padding
+    val textHeight = height - 2 * padding
+    if (textWidth <= 0 || textHeight < lineHeight) return null
+    val showHint = hintWidth <= textWidth && textHeight >= 2 * lineHeight + gap
+    val blockHeight = if (showHint) 2 * lineHeight + gap else lineHeight
+    val titleY = (height - blockHeight) / 2
+    return JeiEditLabelLayout(textWidth, titleY, if (showHint) titleY + lineHeight + gap else null)
+}
+
+internal fun ModuleRenderFrame.drawJeiEditPlaceholder(title: Component) {
+    val gui = gui
+    val (width, height) = state
+    gui.drawJeiPanelBackground(width, height)
+    val font = Minecraft.getInstance().font
+    val hint = Component.translatable(JEI_EDIT_HINT)
+    val hintWidth = font.width(hint)
+    val labels = jeiEditLabelLayout(width, height, font.lineHeight, hintWidth) ?: return
+    val titleText = font.plainSubstrByWidth(title.string, labels.textWidth)
+    if (titleText.isEmpty()) return
+    gui.drawString(font, titleText, (width - font.width(titleText)) / 2, labels.titleY, 0xFFE5EDF5.toInt(), false)
+    labels.hintY?.let { gui.drawString(font, hint, (width - hintWidth) / 2, it, 0xFFA9B3BC.toInt(), false) }
 }

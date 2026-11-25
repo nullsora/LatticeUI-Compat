@@ -7,6 +7,7 @@
   "screen.latticeui_compat.module_tab": "LatticeUI Compat",
   "screen.latticeui_compat.module.jei_browser": "JEI Browser",
   "screen.latticeui_compat.module.jei_bookmarks": "JEI Bookmarks",
+  "screen.latticeui_compat.jei.edit_hint": "Content shown in Use mode",
   "screen.latticeui_compat.jei_bookmarks.variant.pages_top": "Top page bar",
   "screen.latticeui_compat.jei_bookmarks.variant.pages_bottom": "Bottom page bar",
   "screen.latticeui_compat.jei_bookmarks.waiting": "Waiting for JEI bookmarks",

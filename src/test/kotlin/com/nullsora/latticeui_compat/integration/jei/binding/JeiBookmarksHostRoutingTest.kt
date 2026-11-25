@@ -16,6 +16,7 @@ import java.nio.file.Path
 import mezz.jei.api.runtime.IJeiKeyMappings
 import mezz.jei.api.runtime.IJeiKeyMapping
 import java.lang.reflect.Proxy
+import net.minecraft.network.chat.Component
 
 /** Production layout, host routing, module and fixed JEI data Adapter; only SDK/graphics edges are headless. */
 class JeiBookmarksHostRoutingTest {
@@ -151,12 +152,15 @@ class JeiBookmarksHostRoutingTest {
             h.tick()
             val graphics = JeiBookmarksNativeFixture.headlessGraphics()
             val delayed = mutableListOf<(JeiBookmarksTooltipSurface) -> Unit>()
-            val surface = object : JeiBookmarksSurface {
-                override val state = requireNotNull(h.context.snapshot())
+            val editTitles = mutableListOf<Component>()
+            var pageChrome = 0
+            val surface = object : JeiBookmarksSurface, JeiEditPlaceholderSurface {
+                override val state get() = requireNotNull(h.context.snapshot())
                 override val pointer = ModulePointer(10.0, 30.0)
                 override val screenMouseX = 100
                 override val screenMouseY = 200
-                override fun chrome(view: JeiBookmarksView) = Unit
+                override fun chrome(view: JeiBookmarksView) { pageChrome++ }
+                override fun editPlaceholder(title: Component) { editTitles += title }
                 override fun entry(snapshot: BookmarkSnapshot, cell: JeiBookmarkCell) = h.bookmarks.render(snapshot, cell.entry, graphics, cell.x, cell.y)
                 override fun tooltip(draw: (JeiBookmarksTooltipSurface) -> Unit): Boolean { delayed += draw; return true }
             }
@@ -173,6 +177,20 @@ class JeiBookmarksHostRoutingTest {
             h.host.geometryChanged()
             delayed.last()(tooltip)
             assertEquals(1, tooltips, "A queued tooltip cannot survive a real host geometry boundary")
+            val beforeEdit = listOf(pageChrome, h.native.draws().size, delayed.size, h.bookmarkReads)
+            h.session.setMode(LayoutMode.EDIT)
+            h.tick()
+            assertEquals(LayoutMode.EDIT, surface.state.mode)
+            h.module.draw(surface)
+            assertEquals(listOf(Component.translatable("screen.latticeui_compat.module.jei_bookmarks")), editTitles)
+            assertEquals(beforeEdit, listOf(pageChrome, h.native.draws().size, delayed.size, h.bookmarkReads),
+                "EDIT draws no page chrome, native bookmarks or tooltip and does not read bookmarks")
+            h.session.setMode(LayoutMode.USE)
+            h.tick()
+            h.module.draw(surface)
+            assertEquals(beforeEdit[0] + 1, pageChrome)
+            assertEquals(beforeEdit[1] + 2, h.native.draws().size, "USE restores the native bookmarks")
+            assertEquals(1, editTitles.size, "USE does not paint the edit placeholder")
         }
     }
 
@@ -208,7 +226,11 @@ class JeiBookmarksHostRoutingTest {
 
     private class Harness(root: Path, kind: LayoutKind, variant: String = "pages_top") : AutoCloseable {
         val native = JeiBookmarksNativeFixture.data()
-        val bookmarks: JeiBookmarks = JeiBookmarks456(native.runtime(), 1)
+        var bookmarkReads = 0
+        private val nativeBookmarks = JeiBookmarks456(native.runtime(), 1)
+        val bookmarks: JeiBookmarks = object : JeiBookmarks by nativeBookmarks {
+            override fun read(): BookmarkRead { bookmarkReads++; return nativeBookmarks.read() }
+        }
         val definitions = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(CompatModuleDefinitions.jeiBookmarks) }.freeze()
         val store = LayoutStore(root.resolve("layouts"), registry = definitions)
         val session = store.open(LayoutEnvironment.singleplayer(root.resolve("world")), kind)
