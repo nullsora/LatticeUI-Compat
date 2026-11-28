@@ -112,11 +112,12 @@ runs {
     client {
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         if (withJeiImprovements) {
-            dependencies {
-                runtime('com.nullsora.jeiimprovements:jei-improvements') {
-                    transitive = false
-                }
-            }
+            def jeiImprovements = project.configurations.detachedConfiguration(
+                project.dependencies.create('com.nullsora.jeiimprovements:jei-improvements')
+            )
+            jeiImprovements.transitive = false
+            // Keep the mod on the client discovery path and out of the bootstrap layer.
+            runtimeClasspath.from(jeiImprovements)
         }
     }
 
