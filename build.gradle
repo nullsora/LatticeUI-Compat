@@ -96,6 +96,7 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 // A dedicated development world for one full-set boot check, never a user's server world.
 def compatLoadCheck = providers.gradleProperty('compat_load_check').orElse('false').get() == 'true'
+def withJeiImprovements = providers.gradleProperty('with_jei_improvements').orElse('false').get() == 'true'
 
 runs {
     configureEach {
@@ -110,6 +111,13 @@ runs {
 
     client {
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        if (withJeiImprovements) {
+            dependencies {
+                runtime('com.nullsora.jeiimprovements:jei-improvements') {
+                    transitive = false
+                }
+            }
+        }
     }
 
     server {

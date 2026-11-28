@@ -49,6 +49,14 @@ LatticeUI/
 
 客户端与服务端的开发目录分别是 `run/client`、`run/server`。首次启动服务端需由使用者阅读并接受 [Minecraft EULA](https://aka.ms/MinecraftEULA)。真实客户端与双客户端验收由用户自主操作。
 
+需要对照 JEI 网格避让修正时，将 `jei-improvements-1.21.1/` 源码工程放在本仓库的同级目录，再启动：
+
+```powershell
+.\gradlew.bat runClient -Pwith_jei_improvements=true --offline
+```
+
+这会从同级源码构建 JEI Improvements 并只加到本次客户端运行，仍用 `run/client` 的配置和存档。省略开关即可用同一实例启动对照组。
+
 附属已有 JUnit 与真实服务端 GameTest。完整验证使用 `fullCheck`，检查非空测试发现、真实 GameTest 完成与发布 JAR 隔离；`build` 不等于完成 GameTest 或客户端验收，也不替本体运行完整验证。先在本体完成 `fullCheck`，再在附属运行，命令与证据边界见共享[测试文档](../docs/testing.md)。测试数据随本仓库 `src/test/resources/` 版本管理，不读取 `docs/`。
 
 需要使用本机 Clash 时，仅对当前 Gradle 命令添加 JVM 参数，不提交代理配置：

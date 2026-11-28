@@ -17,3 +17,12 @@ includeBuild('../latticeui-1.21.1') {
         substitute module('com.nullsora.latticeui:latticeui-1.21.1') using project(':')
     }
 }
+
+// The sibling is only required for an explicitly opted-in development client.
+if (providers.gradleProperty('with_jei_improvements').orElse('false').get() == 'true') {
+    includeBuild('../jei-improvements-1.21.1') {
+        dependencySubstitution {
+            substitute module('com.nullsora.jeiimprovements:jei-improvements') using project(':')
+        }
+    }
+}
