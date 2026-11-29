@@ -24,7 +24,7 @@ public final class RealClientHost implements AutoCloseable {
         content = new ClientModuleHostContent(session, kind, definitions, clients, store,
             (type, live) -> { throw new AssertionError("Editor/navigation must not acquire inventory commands"); },
             () -> true, () -> true, () -> true, () -> false, (x, y) -> owner,
-            action -> { action.run(); return PageOpenResult.NotOpened.INSTANCE; }, () -> 0);
+            action -> { action.run(); return PageOpenResult.NotOpened.INSTANCE; }, () -> 0, null, () -> false);
     }
 
     public void tick(long token) { content.getRuntime().tick(token); }

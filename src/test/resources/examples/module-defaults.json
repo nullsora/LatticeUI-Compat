@@ -39,9 +39,9 @@
       "backpack": {"variant":"pages_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}},
       "shared_overlay": {"variant":"pages_top","size":[18,16],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}}
     },
-    "latticeui_compat:curios_equipment": {
-      "backpack": {"variant":"default","size":[18,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}},
-      "shared_overlay": {"variant":"default","size":[18,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{}}
+    "latticeui_compat:curios_accessories": {
+      "backpack": {"variant":"default","size":[22,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{"show_render_controls":true}},
+      "shared_overlay": {"variant":"default","size":[22,22],"anchor":"CENTER","gridOffset":[0,0],"present":false,"hidden":false,"order":100,"settings":{"show_render_controls":true}}
     }
   }
 }

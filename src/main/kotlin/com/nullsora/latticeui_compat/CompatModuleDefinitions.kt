@@ -1,6 +1,7 @@
 package com.nullsora.latticeui_compat
 
 import com.nullsora.latticeui.api.FootprintSpec
+import com.nullsora.latticeui.api.BooleanSetting
 import com.nullsora.latticeui.api.DisplayVariant
 import com.nullsora.latticeui.api.InstancePolicy
 import com.nullsora.latticeui.api.ModuleDefinition
@@ -9,6 +10,7 @@ import com.nullsora.latticeui.api.SettingsSchema
 import com.nullsora.latticeui.api.StringSetting
 import com.nullsora.latticeui.api.LayoutKind
 import com.nullsora.latticeui.api.ModuleGridSize
+import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
 
 /** Common display declarations contain no optional-target or Minecraft client types. */
 object CompatModuleDefinitions {
@@ -28,14 +30,17 @@ object CompatModuleDefinitions {
         settings = SettingsSchema(1, listOf(jeiQuery)),
     )
 
-    val curiosEquipment = ModuleDefinition(
-        id = "latticeui_compat:curios_equipment",
-        titleTranslationKey = "screen.latticeui_compat.module.curios_equipment",
+    val curiosRenderControls = BooleanSetting("show_render_controls", true, SettingSharing.SHARED_DISPLAY)
+
+    val curiosAccessories = ModuleDefinition(
+        id = ACCESSORIES_ID,
+        titleTranslationKey = "screen.latticeui_compat.module.curios_accessories",
         contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
         instances = InstancePolicy.SINGLE,
-        variants = listOf(DisplayVariant("default", "screen.latticeui_compat.module.curios_equipment", FootprintSpec.Resizable(
-            ModuleGridSize(18, 22), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(18, 22),
+        variants = listOf(DisplayVariant("default", "screen.latticeui_compat.module.curios_accessories", FootprintSpec.Resizable(
+            ModuleGridSize(22, 22), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(22, 22),
         ))),
+        settings = SettingsSchema(1, listOf(curiosRenderControls)),
     )
 
     val jeiBookmarks = ModuleDefinition(

@@ -1,11 +1,13 @@
 package com.nullsora.latticeui_compat.integration.curios.binding.server
 
-import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCommands
-
 import com.nullsora.latticeui.api.server.commands.ServerCommands
+import com.nullsora.latticeui.api.server.inventory.ServerModuleSlots
+import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCommands
+import com.nullsora.latticeui_compat.integration.curios.target.CuriosSources
 import net.minecraft.server.level.ServerPlayer
 import net.neoforged.neoforge.common.NeoForge
-import top.theillusivec4.curios.api.event.SlotModifiersUpdatedEvent
+import net.neoforged.neoforge.event.entity.player.PlayerEvent
 
 /** Call only after the optional target and its public module metadata are registered. */
 object CuriosIntegration {
@@ -15,18 +17,11 @@ object CuriosIntegration {
     @Synchronized
     fun register() {
         if (registered) return
-        ServerCommands.register(CuriosCommands.READ) { context, request ->
-            CuriosControls.read(context.sender, request.page, request.cosmetic)
-        }
-        ServerCommands.register(CuriosCommands.SET_RENDERING) { context, request ->
-            CuriosControls.setRendering(context.sender, request)
-        }
-        NeoForge.EVENT_BUS.addListener { event: SlotModifiersUpdatedEvent ->
-            val player = event.entity as? ServerPlayer
-            if (player != null) {
-                if (player.server.isSameThread) CuriosControls.invalidate(player)
-                else player.server.execute { CuriosControls.invalidate(player) }
-            }
+        ServerModuleSlots.register(ACCESSORIES_ID, CuriosAccessories::slots)
+        ServerCommands.register(CuriosCommands.SELECT_PAGE, CuriosAccessories::selectPage)
+        ServerCommands.register(CuriosCommands.SET_RENDERING, CuriosAccessories::setRendering)
+        NeoForge.EVENT_BUS.addListener { event: PlayerEvent.PlayerLoggedOutEvent ->
+            (event.entity as? ServerPlayer)?.let(CuriosSources::forget)
         }
         registered = true
     }

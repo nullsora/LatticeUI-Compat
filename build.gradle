@@ -97,6 +97,11 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 // A dedicated development world for one full-set boot check, never a user's server world.
 def compatLoadCheck = providers.gradleProperty('compat_load_check').orElse('false').get() == 'true'
 def withJeiImprovements = providers.gradleProperty('with_jei_improvements').orElse('false').get() == 'true'
+def dynamicInventoryTestFixture = configurations.create('dynamicInventoryTestFixture') {
+    canBeConsumed = false
+    canBeResolved = true
+    transitive = false
+}
 
 runs {
     configureEach {
@@ -133,6 +138,7 @@ runs {
     gameTestServer {
         systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         modSource project.sourceSets.gameTest
+        runtimeClasspath.from(dynamicInventoryTestFixture)
     }
 
     data {
@@ -151,7 +157,7 @@ tasks.withType(JavaExec).configureEach {
 }
 
 configurations {
-    gameTestImplementation.extendsFrom implementation
+    gameTestImplementation.extendsFrom implementation, dynamicInventoryTestFixture
     gameTestCompileOnly.extendsFrom compileOnly
     gameTestRuntimeOnly.extendsFrom runtimeOnly
     gameTestRuntimeClasspath {
@@ -189,6 +195,9 @@ dependencies {
     implementation "thedarkcolour:kotlinforforge-neoforge:${kff_version}"
     // settings.gradle substitutes the sibling source build, never a stale build/libs jar.
     implementation "com.nullsora.latticeui:latticeui-1.21.1:${latticeui_version}"
+    add('dynamicInventoryTestFixture', "com.nullsora.latticeui:latticeui-1.21.1:${latticeui_version}") {
+        capabilities { requireCapability('com.nullsora.latticeui:latticeui-dynamic-inventory-test-fixture') }
+    }
 
     // Development-only targets: available for compilation and normal client/server runs,
     // but neither bundled in our jar nor exported as mandatory published dependencies.

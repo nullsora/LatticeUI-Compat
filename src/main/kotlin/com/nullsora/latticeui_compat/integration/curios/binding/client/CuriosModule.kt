@@ -4,226 +4,241 @@ import com.nullsora.latticeui.api.client.ClientModule
 import com.nullsora.latticeui.api.client.ClientModuleFactory
 import com.nullsora.latticeui.api.client.ModuleClientContext
 import com.nullsora.latticeui.api.client.ModuleClientSnapshot
+import com.nullsora.latticeui.api.client.ModuleFocusRequest
 import com.nullsora.latticeui.api.client.ModuleInput
 import com.nullsora.latticeui.api.client.ModuleInputReply
+import com.nullsora.latticeui.api.client.ModuleInvalidation
 import com.nullsora.latticeui.api.client.ModuleRenderFrame
-import com.nullsora.latticeui.layout.LayoutMode
+import com.nullsora.latticeui.api.client.commands.CommandSubmission
+import com.nullsora.latticeui.api.client.inventory.ModuleInventoryStatus
+import com.nullsora.latticeui.api.client.inventory.ModuleSlotAppearance
+import com.nullsora.latticeui.api.client.inventory.ModuleSlotPlacement
 import com.nullsora.latticeui.api.commands.CommandAvailability
 import com.nullsora.latticeui.api.commands.CommandDefinition
 import com.nullsora.latticeui.api.commands.CommandFinal
 import com.nullsora.latticeui.api.commands.CommandRejection
-import com.nullsora.latticeui.api.client.commands.CommandSubmission
+import com.nullsora.latticeui.layout.LayoutMode
+import com.nullsora.latticeui_compat.CompatModuleDefinitions
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCellFlags
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCommands
-import com.nullsora.latticeui_compat.integration.curios.target.CuriosDisplayPage
-import com.nullsora.latticeui_compat.integration.curios.target.CuriosDisplayRow
-import com.nullsora.latticeui_compat.integration.curios.shared.CuriosControlsSnapshot
-import com.nullsora.latticeui_compat.integration.curios.shared.ReadCuriosControls
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosPage
+import com.nullsora.latticeui_compat.integration.curios.shared.SelectCuriosPage
 import com.nullsora.latticeui_compat.integration.curios.shared.SetCuriosRendering
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
-import java.util.Optional
+import net.minecraft.world.item.ItemStack
+import org.lwjgl.glfw.GLFW
+import java.util.Locale
 
-/** Display state is per instance. Actual inventory actions are not part of this module slice. */
-class CuriosModule private constructor(
+internal class CuriosModule(
     private val context: ModuleClientContext,
-    private val view: CuriosClientView,
+    private val appearance: (String, ItemStack, CuriosCellFlags) -> ModuleSlotAppearance? = CuriosAppearance::of,
 ) : ClientModule {
-    private var closed = false
-    private var cosmetic = false
-    private var page = 0
-    private var display: CuriosDisplayPage? = null
-    private var controls: CuriosControlsSnapshot? = null
-    private var waiting = false
+    private data class Bounds(val x: Int, val y: Int, val width: Int, val height: Int) {
+        fun contains(x: Double, y: Double) = x >= this.x && y >= this.y && x < this.x + width && y < this.y + height
+    }
+    private data class Cell(val key: String, val flags: CuriosCellFlags, val x: Int, val y: Int) {
+        val renderButton get() = Bounds(x + 17, y, 6, 9)
+    }
+    private data class Controls(val generation: Long, val page: CuriosPage, val cells: List<Cell>)
+
+    private var controls: Controls? = null
+    private var status = ModuleInventoryStatus.WAITING
     private var requestSerial = 0L
+    private var pending = false
     private var failure: CommandRejection? = null
-    private var readAvailable = false
-    private var setAvailable = false
+    private var pageAvailable = false
+    private var renderingAvailable = false
+    private var closed = false
 
     override fun tick(state: ModuleClientSnapshot) {
         if (closed) return
-        // Capability discovery is tick work, not a render-side request or a target read.
-        readAvailable = context.commands.availability(CuriosCommands.READ) is CommandAvailability.Available
-        setAvailable = context.commands.availability(CuriosCommands.SET_RENDERING) is CommandAvailability.Available
-        display = view.read(page, cosmetic)
-        display?.let { if (page != it.page) clearControls(); page = it.page }
-        // Native synchronization has no shared revision with the UI. Retire the preceding tick's
-        // hover/tooltip even for same-sized handler replacements; no physical action is replayed.
-        context.invalidateContent()
+        pageAvailable = context.commands.availability(CuriosCommands.SELECT_PAGE) is CommandAvailability.Available
+        renderingAvailable = context.commands.availability(CuriosCommands.SET_RENDERING) is CommandAvailability.Available
+        val inventory = context.inventory
+        status = inventory?.status ?: ModuleInventoryStatus.UNAVAILABLE
+        val snapshot = inventory?.snapshot()
+        val page = snapshot?.let { CuriosPage.decode(it.metadata, it.slots.size) }
+        if (snapshot == null || page == null || state.mode != LayoutMode.USE) {
+            if (snapshot != null && state.mode == LayoutMode.USE) {
+                status = ModuleInventoryStatus.UNAVAILABLE
+                inventory.place(snapshot.generation, emptyList())
+            }
+            controls = null
+            return
+        }
+        val cells = snapshot.slots.mapIndexed { index, slot ->
+            // Minimum footprint fits all 8 native columns and rows; render control gutters
+            // never overlap the hit box of the current or neighboring native slot.
+            Cell(slot.key, page.cells[index], 3 + index % page.columns * 24, 29 + index / page.columns * 18)
+        }
+        val placed = inventory.place(snapshot.generation, cells.zip(snapshot.slots).map { (cell, slot) ->
+            ModuleSlotPlacement(cell.key, cell.x, cell.y, appearance(cell.key, slot.stack, cell.flags))
+        })
+        if (!placed) status = ModuleInventoryStatus.UNAVAILABLE
+        val next = if (placed) Controls(snapshot.generation, page, cells) else null
+        if (controls != next) {
+            controls = next
+            context.invalidateContent()
+        }
     }
 
     override fun render(frame: ModuleRenderFrame) {
-        if (closed) return
+        if (closed || frame.state.mode != LayoutMode.USE) return
         val gui = frame.gui
         val font = Minecraft.getInstance().font
-        val state = frame.state
-        val current = display
-        fun button(left: Int, top: Int, right: Int, bottom: Int, text: Component, enabled: Boolean) {
-            gui.fill(left, top, right, bottom, if (enabled) 0xFF3B424B.toInt() else 0xFF252A31.toInt())
-            gui.drawCenteredString(font, text, (left + right) / 2, top + (bottom - top - font.lineHeight) / 2, if (enabled) 0xFFFFFF else 0x8F969F)
+        val current = controls
+        val page = current?.page
+        val showRender = frame.state.settings.settings[CompatModuleDefinitions.curiosRenderControls]
+        fun button(bounds: Bounds, label: Component, enabled: Boolean, tooltip: Component = label) {
+            val hover = frame.hovered && bounds.contains(frame.mouseX, frame.mouseY)
+            val background = if (!enabled) 0xFF282C32 else if (hover) 0xFF566372 else 0xFF3B424B
+            gui.fill(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height, background.toInt())
+            gui.drawCenteredString(font, label, bounds.x + bounds.width / 2, bounds.y + (bounds.height - font.lineHeight) / 2,
+                if (enabled) 0xFFFFFF else 0x929AA8)
+            if (hover) frame.tooltip { it.renderTooltip(font, tooltip, frame.screenMouseX.toInt(), frame.screenMouseY.toInt()) }
         }
-        button(4, 4, 94, 20, Component.translatable(if (cosmetic) "screen.latticeui_compat.curios.cosmetic" else "screen.latticeui_compat.curios.functional"), current?.hasCosmetics == true)
-        button(98, 4, state.width - 4, 20, Component.translatable("screen.latticeui_compat.curios.refresh"), readAvailable && !waiting)
-        button(4, 22, 22, 34, Component.literal("<"), current != null && page > 0)
-        button(state.width - 22, 22, state.width - 4, 34, Component.literal(">"), current != null && page + 1 < current.pages)
-        gui.drawCenteredString(font, "${page + 1}/${current?.pages ?: 1}", state.width / 2, 23, 0xD6DCE4)
-        if (current == null) {
-            gui.drawString(font, Component.translatable("screen.latticeui_compat.curios.waiting"), 4, 40, 0xAEB7C4, false)
-        } else {
-            for (cell in cells(state)) {
-                val row = cell.row
-                gui.fill(cell.left, cell.top, cell.left + 18, cell.top + 18, if (row.active) 0xFF20252C.toInt() else 0xFF15181E.toInt())
-                if (!row.stack.isEmpty) {
-                    gui.renderItem(row.stack, cell.left + 1, cell.top + 1)
-                    gui.renderItemDecorations(font, row.stack, cell.left + 1, cell.top + 1)
-                } else {
-                    gui.drawString(font, row.identifier.take(1).uppercase(), cell.left + 5, cell.top + 4, 0x727D8D, false)
+        val width = frame.state.width
+        val canChangePage = pageAvailable && !pending
+        button(previous(), Component.literal("<"), canChangePage && page != null && page.selected.page > 0, text("previous"))
+        button(next(width), Component.literal(">"), canChangePage && page != null && page.selected.page + 1 < page.pages, text("next"))
+        button(mode(width), text(if (page?.selected?.cosmetic == true) "cosmetic" else "functional"),
+            canChangePage && page?.hasCosmetics == true, text("switch_mode"))
+        if (page != null) {
+            gui.drawCenteredString(font, "${page.selected.page + 1}/${page.pages}", width / 2, 18, 0xD6DCE4)
+        }
+        for (cell in current?.cells.orEmpty()) {
+            val background = when {
+                !cell.flags.active -> 0xFF312B22
+                cell.key.startsWith("c:") -> 0xFF302641
+                else -> 0xFF20252C
+            }
+            gui.fill(cell.x - 1, cell.y - 1, cell.x + 17, cell.y + 17, background.toInt())
+            if (showRender && cell.flags.toggleAllowed) {
+                val bounds = cell.renderButton
+                val hover = frame.hovered && bounds.contains(frame.mouseX, frame.mouseY)
+                val color = when {
+                    pending || !renderingAvailable -> 0xFF545B65
+                    cell.flags.rendering -> if (hover) 0xFF80C990 else 0xFF559B69
+                    else -> if (hover) 0xFFC38978 else 0xFF976050
                 }
-                val control = controls?.takeIf { it.page == page && it.cosmetic == cosmetic }?.groups
-                    ?.firstOrNull { it.identifier == row.identifier }?.slots?.firstOrNull { it.index == row.index }
-                val enabled = setAvailable && !waiting && row.toggleAllowed && control?.toggleAllowed == true &&
-                    row.rendering == control.rendering && row.active == control.active && row.cosmetic == control.cosmetic
-                if (row.toggleAllowed) {
-                    gui.fill(cell.left + 10, cell.top, cell.left + 18, cell.top + 8,
-                        if (!enabled) 0xFF545B65.toInt() else if (row.rendering) 0xFF559B69.toInt() else 0xFF976050.toInt())
-                }
-                if (!row.active) gui.fill(cell.left, cell.top + 16, cell.left + 18, cell.top + 18, 0xFFA68541.toInt())
-                if (frame.hovered && frame.mouseX >= cell.left && frame.mouseX < cell.left + 18 && frame.mouseY >= cell.top && frame.mouseY < cell.top + 18) {
-                    val screenX = frame.screenMouseX.toInt()
-                    val screenY = frame.screenMouseY.toInt()
-                    frame.tooltip { graphics ->
-                        if (!closed && display === current) {
-                            val lines = if (row.stack.isEmpty) mutableListOf<Component>() else Screen.getTooltipFromItem(Minecraft.getInstance(), row.stack).toMutableList()
-                            lines += Component.literal("${row.identifier} #${row.index}")
-                            if (!row.active) lines += Component.translatable("screen.latticeui_compat.curios.inactive")
-                            if (!row.toggleAllowed) lines += Component.translatable("screen.latticeui_compat.curios.render_forbidden")
-                            graphics.renderTooltip(font, lines, Optional.empty(), screenX, screenY)
-                        }
-                    }
+                gui.fill(bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height, color.toInt())
+                if (hover) frame.tooltip {
+                    it.renderTooltip(font, text(if (cell.flags.rendering) "hide_render" else "show_render"),
+                        frame.screenMouseX.toInt(), frame.screenMouseY.toInt())
                 }
             }
         }
-        val status = when {
-            waiting -> Component.translatable("screen.latticeui_compat.curios.pending")
-            failure != null -> Component.translatable("screen.latticeui_compat.curios.rejected",
-                Component.translatable("screen.latticeui_compat.command.${failure!!.name.lowercase(java.util.Locale.ROOT)}"))
-            !readAvailable -> Component.translatable("screen.latticeui_compat.curios.controls_unavailable")
-            controls == null -> Component.translatable("screen.latticeui_compat.curios.refresh_hint")
-            else -> Component.translatable("screen.latticeui_compat.curios.controls_ready")
+        val message = when {
+            pending -> text("pending")
+            failure != null -> text("rejected", Component.translatable(
+                "screen.latticeui_compat.command.${failure!!.name.lowercase(Locale.ROOT)}"))
+            status == ModuleInventoryStatus.UNAVAILABLE -> text("unavailable")
+            status == ModuleInventoryStatus.WAITING || current == null -> text("waiting")
+            current.cells.isEmpty() -> text("empty")
+            else -> null
         }
-        gui.drawString(font, status, 4, state.height - 18, 0xB6C0CE, false)
-        gui.drawString(font, Component.translatable("screen.latticeui_compat.curios.display_only"), 4, state.height - 9, 0x929AA8, false)
-        if (frame.hovered && frame.mouseY >= state.height - 18) {
-            val x = frame.screenMouseX.toInt()
-            val y = frame.screenMouseY.toInt()
-            frame.tooltip { graphics -> if (!closed) graphics.renderTooltip(font, status, x, y) }
+        if (message != null) {
+            val top = frame.state.height - 15
+            gui.drawString(font, message, 3, top, 0xB6C0CE, false)
+            if (frame.hovered && frame.mouseY >= top) frame.tooltip {
+                it.renderTooltip(font, message, frame.screenMouseX.toInt(), frame.screenMouseY.toInt())
+            }
         }
     }
 
     override fun input(event: ModuleInput): ModuleInputReply {
-        val state = if (closed) null else context.snapshot()
-        if (state == null || state.mode != LayoutMode.USE) return ModuleInputReply()
-        if (event is ModuleInput.PointerPressed && event.button == 0 && event.y >= 22 && event.y < 34 && display != null) {
-            val delta = when {
-                event.x >= 4 && event.x < 22 -> -1
-                event.x >= state.width - 22 && event.x < state.width - 4 -> 1
-                else -> 0
+        val state = context.snapshot() ?: return ModuleInputReply()
+        if (closed || state.mode != LayoutMode.USE) return ModuleInputReply()
+        val scroll = event as? ModuleInput.Scrolled
+        val wheel = scroll != null && scroll.scrollY.isFinite() && scroll.scrollY != 0.0
+        val current = controls ?: return ModuleInputReply(consumed = wheel)
+        // Published controls and their click targets must be from the very same stock as the
+        // current host generation. The server independently authenticates every command.
+        val stock = context.inventory?.snapshot() ?: return ModuleInputReply(consumed = wheel)
+        if (stock.generation != current.generation || CuriosPage.decode(stock.metadata, stock.slots.size) != current.page)
+            return ModuleInputReply(consumed = wheel)
+        val selected = current.page.selected
+        fun turn(delta: Int) {
+            val page = selected.page + delta
+            if (!pending && page in 0 until current.page.pages) {
+                submit(CuriosCommands.SELECT_PAGE, SelectCuriosPage(current.generation, selected.copy(page = page)))
             }
-            if (delta != 0) {
-                val next = (page + delta).coerceIn(0, display!!.pages - 1)
-                if (next != page) { page = next; display = null; clearControls(); context.invalidateContent() }
-                return ModuleInputReply(consumed = true)
+        }
+        fun activate(x: Double, y: Double): Boolean = when {
+            previous().contains(x, y) -> { turn(-1); true }
+            next(state.width).contains(x, y) -> { turn(1); true }
+            mode(state.width).contains(x, y) -> {
+                if (!pending && current.page.hasCosmetics) submit(CuriosCommands.SELECT_PAGE,
+                    SelectCuriosPage(current.generation, selected.copy(cosmetic = !selected.cosmetic)))
+                true
             }
+            state.settings.settings[CompatModuleDefinitions.curiosRenderControls] -> {
+                val cell = current.cells.firstOrNull { it.flags.toggleAllowed && it.renderButton.contains(x, y) }
+                if (cell != null && !pending) submit(CuriosCommands.SET_RENDERING,
+                    SetCuriosRendering(current.generation, cell.key, !cell.flags.rendering))
+                cell != null
+            }
+            else -> false
         }
-        if (event is ModuleInput.PointerPressed && event.button == 0 &&
-            event.x >= 98 && event.x < state.width - 4 && event.y >= 4 && event.y < 20) {
-            if (!waiting) refreshControls()
-            return ModuleInputReply(consumed = true)
+        return when (event) {
+            is ModuleInput.Scrolled -> {
+                if (wheel) turn(if (event.scrollY > 0) -1 else 1)
+                ModuleInputReply(consumed = wheel)
+            }
+            is ModuleInput.PointerPressed -> if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT && activate(event.x, event.y))
+                ModuleInputReply(consumed = true, focus = ModuleFocusRequest.KEYBOARD) else ModuleInputReply()
+            is ModuleInput.KeyPressed -> when (event.keyCode) {
+                GLFW.GLFW_KEY_PAGE_UP, GLFW.GLFW_KEY_PAGE_DOWN -> {
+                    if (event.pointer == null) ModuleInputReply() else {
+                        turn(if (event.keyCode == GLFW.GLFW_KEY_PAGE_UP) -1 else 1)
+                        ModuleInputReply(consumed = true)
+                    }
+                }
+                GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER ->
+                    ModuleInputReply(consumed = event.pointer?.let { activate(it.x, it.y) } == true)
+                else -> ModuleInputReply()
+            }
+            else -> ModuleInputReply()
         }
-        if (event is ModuleInput.PointerPressed && event.button == 0 &&
-            event.x >= 4 && event.x < 94 && event.y >= 4 && event.y < 20 && display?.hasCosmetics == true) {
-            cosmetic = !cosmetic
-            display = null
-            clearControls()
-            context.invalidateContent()
-            return ModuleInputReply(consumed = true)
-        }
-        if (event is ModuleInput.PointerPressed && event.button == 0) {
-            val row = controlAt(event.x, event.y, state) ?: return ModuleInputReply()
-            if (waiting) return ModuleInputReply(consumed = true)
-            val authoritative = controls ?: return ModuleInputReply(consumed = true)
-            if (authoritative.page != page || authoritative.cosmetic != cosmetic) return ModuleInputReply(consumed = true)
-            val control = authoritative.groups.firstOrNull { it.identifier == row.identifier }?.slots?.firstOrNull { it.index == row.index }
-                ?: return ModuleInputReply(consumed = true)
-            if (!row.toggleAllowed || !control.toggleAllowed || row.cosmetic != control.cosmetic ||
-                row.rendering != control.rendering || row.active != control.active) return ModuleInputReply(consumed = true)
-            submitControls(CuriosCommands.SET_RENDERING,
-                SetCuriosRendering(row.identifier, row.index, authoritative.revision, !control.rendering, page, cosmetic))
-            return ModuleInputReply(consumed = true)
-        }
-        return ModuleInputReply()
     }
 
-    private data class Cell(val row: CuriosDisplayRow, val left: Int, val top: Int)
-
-    private fun cells(state: ModuleClientSnapshot): List<Cell> {
-        val current = display ?: return emptyList()
-        if (current.columns !in 1..8) return emptyList()
-        return current.rows.mapIndexedNotNull { index, row ->
-            val left = 4 + index % current.columns * 18
-            val top = 36 + index / current.columns * 18
-            if (left + 18 <= state.width - 4 && top + 18 <= state.height - 18) Cell(row, left, top) else null
-        }
-    }
-
-    private fun controlAt(x: Double, y: Double, state: ModuleClientSnapshot): CuriosDisplayRow? =
-        if (!x.isFinite() || !y.isFinite()) null else cells(state).firstOrNull {
-            x >= it.left + 10 && x < it.left + 18 && y >= it.top && y < it.top + 8
-        }?.row
-
-    private fun clearControls() { controls = null; waiting = false; requestSerial++; failure = null }
-
-    private fun refreshControls() = submitControls(CuriosCommands.READ, ReadCuriosControls(page, cosmetic))
-
-    private fun <P : Any> submitControls(command: CommandDefinition<P, CuriosControlsSnapshot>, parameters: P) {
-        val availability = context.commands.availability(command)
-        if (availability is CommandAvailability.Unavailable) {
-            controls = null
-            failure = availability.reason
-            return
-        }
-        val serial = ++requestSerial
-        controls = null
+    private fun <P : Any> submit(command: CommandDefinition<P, Unit>, parameters: P) {
+        pending = true
         failure = null
-        waiting = true
+        val serial = ++requestSerial
         val submitted = context.commands.submit(command, parameters) { result ->
-            if (closed || serial != requestSerial || context.snapshot() == null) return@submit
-            waiting = false
-            when (result) {
-                is CommandFinal.Completed -> controls = result.reply
-                is CommandFinal.Rejected -> { controls = null; failure = result.reason }
-            }
-            context.invalidateContent()
+            if (closed || serial != requestSerial) return@submit
+            pending = false
+            failure = (result as? CommandFinal.Rejected)?.reason
         }
         if (submitted is CommandSubmission.LocalRejected && serial == requestSerial) {
-            waiting = false
-            controls = null
+            pending = false
             failure = submitted.reason
+        }
+    }
+
+    override fun invalidated(reason: ModuleInvalidation) {
+        if (reason == ModuleInvalidation.MODE_CHANGED || reason == ModuleInvalidation.RETIRED) {
+            controls = null
+            pending = false
+            failure = null
+            requestSerial++
         }
     }
 
     override fun close() {
         closed = true
-        display = null
         controls = null
-        waiting = false
+        pending = false
         requestSerial++
     }
 
     companion object {
-        @JvmStatic
-        @JvmOverloads
-        fun factory(view: CuriosClientView = NativeCuriosClientView): ClientModuleFactory =
-            ClientModuleFactory { CuriosModule(it, view) }
+        val factory = ClientModuleFactory { CuriosModule(it) }
+        private fun text(key: String, vararg args: Any) = Component.translatable("screen.latticeui_compat.curios.$key", *args)
+        private fun previous() = Bounds(3, 3, 20, 14)
+        private fun next(width: Int) = Bounds(width - 23, 3, 20, 14)
+        private fun mode(width: Int) = Bounds(26, 3, width - 52, 14)
     }
 }

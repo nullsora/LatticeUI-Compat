@@ -35,7 +35,7 @@ object CompatClientIntegrations {
         registerJei(ModList.get().isLoaded("jei"), ModuleRegistries::register,
             { JeiBrowserIntegration.registerClient() }, { JeiBookmarksIntegration.registerClient() })
         if (ModList.get().isLoaded("curios")) isolated("Curios") {
-            if (ModuleRegistries.find(CompatModuleDefinitions.curiosEquipment.id)?.definition === CompatModuleDefinitions.curiosEquipment) {
+            if (ModuleRegistries.find(CompatModuleDefinitions.curiosAccessories.id)?.definition === CompatModuleDefinitions.curiosAccessories) {
                 checkFactory("Curios", CuriosClientIntegration.registerClient())
             } else logger.warn("Curios client factory was not registered because its common definition is absent")
         }

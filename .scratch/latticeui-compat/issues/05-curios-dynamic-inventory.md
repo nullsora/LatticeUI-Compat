@@ -34,3 +34,13 @@ Status: ready-for-agent
 ### 2026-10-21：合并 04、05 为完整纵向切片
 
 用户确认原 04 内容过少，合并后保留 05 为主票、04 为历史说明。移除原先对 04 和本体 20 结案的硬依赖，避免 Curios 阶段证据与父里程碑互相等待；未取消原两票要求，未标记任何实现完成。
+
+### 2026-11-29：原生聚合模块候选
+
+- 删除旧只读 Curios 模块，替换为 `latticeui_compat:curios_accessories`。旧模块 ID、设置和命令没有迁移、别名或兼容路径；玩家在对应布局添加新模块。
+- 两种布局使用同一个原生聚合实现。功能／外观分页、活性提示与允许的渲染命令由真实 Curios 9.5.1 状态驱动；物品操作使用本体公开的动态槽位接口、真实 Curios 槽、宿主原鼠标持有物与权威队列。功能来源观察不作随身访问资格。加载了其他 Curios 版本时明确显示不可用；未加载则不注册模块。
+- **结案阻塞，已在真实专服复现：**Curios 9.5.1 通过装备 modifier 扩容后再缩减，功能槽退回 3 个苹果且不重复，外观槽的 2 个胡萝卜被上游截断，未出现在玩家库存或掉落中；数据包重载路径则两类均退回。没有修改上游缩减流程或从旧槽快照补物。见 `CuriosAccessoriesGameTests.nativeRuntimeResizeReturnsFunctionalTailButLosesCosmeticTailIn951`、`nativeDatapackResyncReplacesHandlersAndReturnsBothRemovedCategories`。
+- 初轮 8 项真实专服 GameTest、15 项定点 JUnit 通过；运行期缩减测试通过表示证实了上游缺陷。两布局真实渲染、分页、手势及真实双客户端仍由用户走查，保留本票开放。
+- [跨仓复审清单](../../../../latticeui-1.21.1/.scratch/latticeui-core/issues/21-extension-inventory-lifecycle.md#广度复审与裁定)中的 `I21-P2`、`I21-S5` 涉及本附属：真实槽在原生政策回调后检查当前安装的 Curios 库存；观察器非致命异常不阻断原生写入。新增真实重入放入、实际取出和观察器异常用例。
+- 定向修复后，Curios 还在原生政策及实际取出前后检查本体的展开权限。`reentrantEquipCloseRevokesTheReusedInventoryMenuBeforePlacement` 验证 `CurioCanEquipEvent` 关闭后，即便仍是同一 `InventoryMenu` 和库存，旧点击也不会放入物品；4 个持有物只归还一次，旧请求重放失效。
+- 最终 Windows `.\gradlew.bat fullCheck --offline --console=plain`：JUnit 111 通过、0 失败、0 跳过，真实 GameTest 12/12 通过，发布 JAR 隔离通过。跨仓测试宿主只用于开发 GameTest。日志：`D:/Temp/latticeui-issue05-verified-full-check.log`。运行期外观槽缩减的上游丢物仍阻塞结案。

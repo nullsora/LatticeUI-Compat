@@ -1,20 +1,25 @@
 package com.nullsora.latticeui_compat.mixin;
 
+import com.nullsora.latticeui_compat.integration.curios.target.CuriosSourceHooks;
 import com.nullsora.latticeui_compat.integration.jei.visibility.JeiVisibilityContract;
 import com.nullsora.latticeui_compat.integration.jei.visibility.JeiVisibilityWeave;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.loading.FMLLoader;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /** No Kotlin, Minecraft or JEI class linking on the early Mixin loading path. */
 public final class CompatMixinPlugin implements IMixinConfigPlugin {
     private boolean selected;
+    private boolean curiosSelected;
     @Override public void onLoad(String mixinPackage) {
+        curiosSelected = selectCurios();
         try {
             if (FMLLoader.getDist() != Dist.CLIENT || FMLLoader.getLoadingModList() == null) return;
             var file = FMLLoader.getLoadingModList().getModFileById("jei");
@@ -30,12 +35,58 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
             JeiVisibilityWeave.fail("Early loader metadata unavailable: " + failure);
         } finally { JeiVisibilityWeave.select(selected); }
     }
-    @Override public List<String> getMixins() { return selected ? JeiVisibilityContract.MIXINS : List.of(); }
-    @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) { return selected; }
+    private static boolean selectCurios() {
+        try {
+            if (FMLLoader.getLoadingModList() == null) return false;
+            var curios = FMLLoader.getLoadingModList().getModFileById("curios");
+            return curios != null && curios.getMods().stream().anyMatch(m ->
+                m.getModId().equals("curios") && m.getVersion().toString().equals(CuriosSourceHooks.SUPPORTED_VERSION));
+        } catch (RuntimeException | LinkageError failure) {
+            return false;
+        }
+    }
+    @Override public List<String> getMixins() {
+        var mixins = new ArrayList<String>();
+        if (selected) mixins.addAll(JeiVisibilityContract.MIXINS);
+        if (curiosSelected) mixins.addAll(List.of("CuriosSourceHandlerMixin", "CuriosSourceShrinkMixin", "CuriosSourceReplaceMixin",
+            "CuriosStacksObservation", "CuriosAttachmentObservation"));
+        return mixins;
+    }
+    private static boolean curiosMixin(String name) { return name.startsWith("com.nullsora.latticeui_compat.mixin.Curios"); }
+    @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        return curiosMixin(mixinClassName) ? curiosSelected : selected;
+    }
     @Override public void preApply(String target, ClassNode node, String mixin, IMixinInfo info) {
+        if (curiosMixin(mixin)) return;
         if (!JeiVisibilityContract.validOriginal(node)) JeiVisibilityWeave.fail("Transformed target signature changed: " + target);
     }
-    @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) { JeiVisibilityWeave.check(node); }
+    @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {
+        if (!curiosMixin(mixin)) {
+            JeiVisibilityWeave.check(node);
+        } else if (mixin.endsWith("CuriosSourceHandlerMixin") &&
+            calls(node, "setStackInSlot", "$beforeSet") == 1 && calls(node, "insertItem", "$beforeInsert") == 2 &&
+            calls(node, "extractItem", "$beforeExtract") == 2 && calls(node, "setSize", "$beforeSizeReset") == 1) {
+            CuriosSourceHooks.applied(CuriosSourceHooks.MUTATIONS);
+        } else if (mixin.endsWith("CuriosSourceShrinkMixin")) {
+            if (calls(node, "grow", "$beforeGrow") == 1 && calls(node, "shrink", "$beforeShrink") == 1)
+                CuriosSourceHooks.applied(CuriosSourceHooks.RESIZE);
+            if (calls(node, "extractItem", "$guardExtraction") == 1)
+                CuriosSourceHooks.applied(CuriosSourceHooks.EXTRACTION);
+        } else if (mixin.endsWith("CuriosSourceReplaceMixin") &&
+            calls(node, "reset", "$beforeReset") == 1 && calls(node, "setCurios", "$beforeReplacement") == 1) {
+            CuriosSourceHooks.applied(CuriosSourceHooks.REPLACEMENT);
+        }
+    }
+    private static int calls(ClassNode node, String methodName, String callbackName) {
+        int count = 0;
+        for (var method : node.methods) {
+            if (!method.name.equals(methodName)) continue;
+            for (var instruction : method.instructions) {
+                if (instruction instanceof MethodInsnNode call && call.owner.equals(node.name) && call.name.endsWith(callbackName)) count++;
+            }
+        }
+        return count;
+    }
     @Override public String getRefMapperConfig() { return null; }
     @Override public void acceptTargets(Set<String> mine, Set<String> others) {}
 }
