@@ -37,9 +37,15 @@ object CompatModuleDefinitions {
         titleTranslationKey = "screen.latticeui_compat.module.curios_accessories",
         contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
         instances = InstancePolicy.SINGLE,
-        variants = listOf(DisplayVariant("default", "screen.latticeui_compat.module.curios_accessories", FootprintSpec.Resizable(
-            ModuleGridSize(22, 22), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(22, 22),
-        ))),
+        variants = listOf(
+            DisplayVariant("horizontal", "screen.latticeui_compat.curios.variant.horizontal", FootprintSpec.Resizable(
+                ModuleGridSize(2, 2), ModuleGridSize(64, 2), ModuleGridSize(2, 2), ModuleGridSize(8, 2),
+            )),
+            DisplayVariant("vertical", "screen.latticeui_compat.curios.variant.vertical", FootprintSpec.Resizable(
+                ModuleGridSize(2, 2), ModuleGridSize(2, 64), ModuleGridSize(2, 2), ModuleGridSize(2, 8),
+            )),
+        ),
+        defaultVariantId = "horizontal",
         settings = SettingsSchema(1, listOf(curiosRenderControls)),
     )
 

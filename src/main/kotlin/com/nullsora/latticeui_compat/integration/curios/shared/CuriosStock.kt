@@ -1,11 +1,13 @@
 package com.nullsora.latticeui_compat.integration.curios.shared
 
+import com.nullsora.latticeui.api.server.inventory.ServerModuleSlots
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.HexFormat
 
 internal const val ACCESSORIES_ID = "latticeui_compat:curios_accessories"
-internal const val MAX_PAGE_SLOTS = 48
+internal const val MAX_CURIO_STRIP_SLOTS = 32
+internal const val MAX_CURIO_TAIL_SLOTS = ServerModuleSlots.MAX_SLOTS_PER_GROUP - MAX_CURIO_STRIP_SLOTS
 
 internal data class CuriosAddress(val identifier: String, val index: Int, val cosmetic: Boolean) {
     val key: String
@@ -36,23 +38,31 @@ internal data class CuriosAddress(val identifier: String, val index: Int, val co
     }
 }
 
-internal data class CuriosPageRequest(val page: Int = 0, val cosmetic: Boolean = false)
+internal data class CuriosViewRequest(val tailStart: Int = MAX_CURIO_STRIP_SLOTS, val cosmetic: Boolean = false)
 internal data class CuriosCellFlags(val active: Boolean, val rendering: Boolean, val toggleAllowed: Boolean)
 
-/** The dynamic stock carries these display flags atomically alongside ordered true slot keys.
+/** Display flags for the fixed prefix followed by a bounded window of the remaining real slots.
  * No item, position authority, or client-selected generation lives in this metadata. */
-internal data class CuriosPage(
-    val selected: CuriosPageRequest,
-    val pages: Int,
-    val columns: Int,
+internal data class CuriosStock(
+    val selected: CuriosViewRequest,
+    val total: Int,
     val hasCosmetics: Boolean,
     val cells: List<CuriosCellFlags>,
 ) {
+    fun stockIndex(logicalIndex: Int): Int? {
+        if (logicalIndex !in 0 until total) return null
+        if (logicalIndex < MAX_CURIO_STRIP_SLOTS) return logicalIndex
+        val tailOffset = logicalIndex - selected.tailStart
+        return tailOffset.takeIf { it in 0 until (cells.size - MAX_CURIO_STRIP_SLOTS) }
+            ?.plus(MAX_CURIO_STRIP_SLOTS)
+    }
+
+    fun windowStart(logicalIndex: Int): Int = windowStart(total, logicalIndex)
+
     fun encode(): ByteArray = ByteBuffer.allocate(HEADER_SIZE + cells.size).apply {
         put(FORMAT)
-        putInt(selected.page)
-        putInt(pages)
-        put(columns.toByte())
+        putInt(selected.tailStart)
+        putInt(total)
         put(((if (selected.cosmetic) COSMETIC else 0) or (if (hasCosmetics) HAS_COSMETICS else 0)).toByte())
         cells.forEach { flags ->
             put(((if (flags.active) ACTIVE else 0) or (if (flags.rendering) RENDERING else 0) or
@@ -61,35 +71,36 @@ internal data class CuriosPage(
     }.array()
 
     companion object {
-        private const val FORMAT: Byte = 1
-        private const val HEADER_SIZE = 11
+        private const val FORMAT: Byte = 2
+        private const val HEADER_SIZE = 10
         private const val COSMETIC = 1
         private const val HAS_COSMETICS = 2
         private const val ACTIVE = 1
         private const val RENDERING = 2
         private const val TOGGLE = 4
 
-        fun decode(bytes: ByteArray, slotCount: Int): CuriosPage? {
-            if (slotCount !in 0..MAX_PAGE_SLOTS || bytes.size != HEADER_SIZE + slotCount) return null
+        fun windowStart(total: Int, logicalIndex: Int): Int =
+            logicalIndex.coerceIn(MAX_CURIO_STRIP_SLOTS, maxOf(MAX_CURIO_STRIP_SLOTS, total - MAX_CURIO_TAIL_SLOTS))
+
+        fun decode(bytes: ByteArray, slotCount: Int): CuriosStock? {
+            if (slotCount !in 0..ServerModuleSlots.MAX_SLOTS_PER_GROUP || bytes.size != HEADER_SIZE + slotCount) return null
             val data = ByteBuffer.wrap(bytes)
             if (data.get() != FORMAT) return null
-            val page = data.int
-            val pages = data.int
-            val columns = data.get().toInt()
+            val tailStart = data.int
+            val total = data.int
             val flags = data.get().toInt()
-            if (pages <= 0 || page !in 0 until pages || flags !in 0..3) return null
+            if (total < 0 || tailStart != windowStart(total, tailStart) ||
+                slotCount != minOf(total, ServerModuleSlots.MAX_SLOTS_PER_GROUP) || flags !in 0..3) return null
             val cosmetic = flags and COSMETIC != 0
             val hasCosmetics = flags and HAS_COSMETICS != 0
-            if (cosmetic && !hasCosmetics) return null
-            if (slotCount == 0 && (columns != 0 || page != 0 || pages != 1)) return null
-            if (slotCount > 0 && (columns !in 1..minOf(8, slotCount) || slotCount > columns * 8)) return null
+            if (cosmetic && !hasCosmetics || hasCosmetics && total == 0) return null
             val cells = ArrayList<CuriosCellFlags>(slotCount)
             repeat(slotCount) {
                 val bits = data.get().toInt()
                 if (bits !in 0..7) return null
                 cells += CuriosCellFlags(bits and ACTIVE != 0, bits and RENDERING != 0, bits and TOGGLE != 0)
             }
-            return CuriosPage(CuriosPageRequest(page, cosmetic), pages, columns, hasCosmetics, cells)
+            return CuriosStock(CuriosViewRequest(tailStart, cosmetic), total, hasCosmetics, cells)
         }
     }
 }

@@ -2,15 +2,17 @@ package com.nullsora.latticeui_compat.gametest
 
 import com.nullsora.latticeui.api.commands.CommandFinal
 import com.nullsora.latticeui.api.commands.CommandRejection
+import com.nullsora.latticeui.api.server.inventory.ServerModuleSlots.MAX_SLOTS_PER_GROUP
 import com.nullsora.latticeui.gametest.DynamicInventoryTestHost
 import com.nullsora.latticeui.shared.actions.DynamicSlotGroupRef
 import com.nullsora.latticeui.shared.actions.DynamicSlotTarget
 import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosAddress
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCommands
-import com.nullsora.latticeui_compat.integration.curios.shared.CuriosPage
-import com.nullsora.latticeui_compat.integration.curios.shared.CuriosPageRequest
-import com.nullsora.latticeui_compat.integration.curios.shared.SelectCuriosPage
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosStock
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosViewRequest
+import com.nullsora.latticeui_compat.integration.curios.shared.MAX_CURIO_STRIP_SLOTS
+import com.nullsora.latticeui_compat.integration.curios.shared.SelectCuriosView
 import com.nullsora.latticeui_compat.integration.curios.shared.SetCuriosRendering
 import com.nullsora.latticeui_compat.integration.curios.target.CuriosInventory
 import com.nullsora.latticeui_compat.integration.curios.target.CuriosSources
@@ -92,8 +94,8 @@ object CuriosAccessoriesGameTests {
             player.serverLevel().getEntitiesOfClass(ItemEntity::class.java, player.boundingBox.inflate(8.0))
                 .filter { it.item.`is`(item) }.sumOf { it.item.count }
 
-    private fun page(player: ServerPlayer, page: Int = 0, cosmetic: Boolean = false) =
-        requireNotNull(CuriosInventory.page(player, CuriosPageRequest(page, cosmetic)))
+    private fun view(player: ServerPlayer, tailStart: Int = MAX_CURIO_STRIP_SLOTS, cosmetic: Boolean = false) =
+        requireNotNull(CuriosInventory.view(player, CuriosViewRequest(tailStart, cosmetic)))
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = "compat_curios")
@@ -158,8 +160,8 @@ object CuriosAccessoriesGameTests {
                         "double-collect can use only the scoped dynamic cells and the same native stock")
 
                     menu.carried = ItemStack(Items.CARROT, 2)
-                    val selection = host.command(CuriosCommands.SELECT_PAGE,
-                        SelectCuriosPage(functional.generation, CuriosPageRequest(cosmetic = true)))
+                    val selection = host.command(CuriosCommands.SELECT_VIEW,
+                        SelectCuriosView(functional.generation, CuriosViewRequest(cosmetic = true)))
                     assert(selection.result is CommandFinal.Completed, "mode is server-authorized")
                     val cosmetic = requireNotNull(selection.stock).stock.dynamicGroups.single()
                     val address = DynamicSlotTarget(ACCESSORIES_ID, cosmetic.generation, cosmetic.slots.first().key)
@@ -311,7 +313,7 @@ object CuriosAccessoriesGameTests {
             install(player, BAND to original)
             original.stacks.setStackInSlot(0, ItemStack(Items.APPLE, 4))
             replacement.stacks.setStackInSlot(0, ItemStack(Items.CARROT, 3))
-            val realSlot = page(player).cells.first().slot(player)
+            val realSlot = view(player).cells.first().slot(player)
             var callbacks = 0
             val unequip = Consumer<CurioCanUnequipEvent> { event ->
                 if (event.entity === player && event.slotContext.index() == 0) {
@@ -336,79 +338,124 @@ object CuriosAccessoriesGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = "compat_curios")
-    fun authenticatedPagingRenderingReplacementAndLifecycleStayPlayerScoped(helper: GameTestHelper) {
+    fun authenticatedWindowsRenderingReplacementAndLifecycleStayPlayerScoped(helper: GameTestHelper) {
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()
             val other = players.create()
-            val band = group(player, size = 50)
+            val band = group(player, size = 150)
             val noToggle = group(player, "no_toggle", 1, cosmetics = false, toggle = false)
-            val foreign = group(other, size = 50)
+            val foreign = group(other, size = 150)
             install(player, BAND to band, "no_toggle" to noToggle)
             install(other, BAND to foreign)
             val host = DynamicInventoryTestHost(player)
             val otherHost = DynamicInventoryTestHost(other)
             try {
-                val bandKey = CuriosAddress(BAND, 49, true).key
-                val start = host.expand(ACCESSORIES_ID)
-                val first = requireNotNull(start.stock).stock.dynamicGroups.single()
-                val secondPage = CuriosPageRequest(1, true)
-                val noPermission = host.command(CuriosCommands.SET_RENDERING, SetCuriosRendering(first.generation, bandKey, false))
-                assert(noPermission.result == CommandFinal.Rejected(CommandRejection.TARGET_MISSING), "off-page address is not authorized")
-                val pageChange = host.command(CuriosCommands.SELECT_PAGE, SelectCuriosPage(first.generation, secondPage))
-                val current = requireNotNull(pageChange.stock).stock.dynamicGroups.single()
-                val display = requireNotNull(CuriosPage.decode(current.metadata, current.slots.size))
-                assert(pageChange.result is CommandFinal.Completed && current.generation != first.generation &&
-                    display.selected == secondPage && current.slots.map { it.key } == listOf(
-                    CuriosAddress(BAND, 48, true).key, bandKey, CuriosAddress("no_toggle", 0, false).key),
-                    "a real visible-page change retires prior stock and sends ordered semantic addresses")
-                band.stacks.setStackInSlot(49, ItemStack(Items.APPLE))
-                band.cosmeticStacks.setStackInSlot(49, ItemStack(Items.CARROT, 3))
-                band.activeStates[49] = false
+                val lateIndex = 149
+                val functionalKey = CuriosAddress(BAND, lateIndex, false).key
+                val bandKey = CuriosAddress(BAND, lateIndex, true).key
+                val fallbackKey = CuriosAddress("no_toggle", 0, false).key
+                band.stacks.setStackInSlot(lateIndex, ItemStack(Items.APPLE))
+                band.cosmeticStacks.setStackInSlot(lateIndex, ItemStack(Items.CARROT, 3))
+
+                val first = requireNotNull(host.expand(ACCESSORIES_ID).stock).stock.dynamicGroups.single()
+                val firstDisplay = requireNotNull(CuriosStock.decode(first.metadata, first.slots.size))
+                assert(firstDisplay.total == 151 && first.slots.size == MAX_SLOTS_PER_GROUP &&
+                    firstDisplay.stockIndex(lateIndex) == null, "the initial stock is bounded without losing the total")
+                val noPermission = host.command(CuriosCommands.SET_RENDERING,
+                    SetCuriosRendering(first.generation, functionalKey, false))
+                assert(noPermission.result == CommandFinal.Rejected(CommandRejection.TARGET_MISSING), "off-window address is not authorized")
+                val tail = CuriosViewRequest(firstDisplay.windowStart(lateIndex))
+                val invalid = host.command(CuriosCommands.SELECT_VIEW, SelectCuriosView(first.generation, tail.copy(tailStart = tail.tailStart + 1)))
+                assert(invalid.result == CommandFinal.Rejected(CommandRejection.INVALID_PARAMETERS) &&
+                    host.stock().dynamicGroups.single().generation == first.generation, "a noncanonical request cannot change the current window")
+
+                val windowRequest = SelectCuriosView(first.generation, tail)
+                val windowChange = host.command(CuriosCommands.SELECT_VIEW, windowRequest)
+                val shifted = requireNotNull(windowChange.stock).stock.dynamicGroups.single()
+                val shiftedDisplay = requireNotNull(CuriosStock.decode(shifted.metadata, shifted.slots.size))
+                assert(windowChange.result is CommandFinal.Completed && shifted.generation != first.generation &&
+                    shiftedDisplay.selected == tail && shifted.slots.size == MAX_SLOTS_PER_GROUP &&
+                    shifted.slots.take(MAX_CURIO_STRIP_SLOTS).map { it.key } == first.slots.take(MAX_CURIO_STRIP_SLOTS).map { it.key } &&
+                    shifted.slots.takeLast(2).map { it.key } == listOf(functionalKey, fallbackKey),
+                    "window movement retains the strip keys and supplies late physical slots under a fresh generation")
+                assert(host.command(CuriosCommands.SELECT_VIEW, windowRequest).result == CommandFinal.Rejected(CommandRejection.STALE_TARGET),
+                    "a request for an upcoming window must qualify against the generation it actually follows")
+                val stalePrefix = host.capture(DynamicSlotTarget(ACCESSORIES_ID, first.generation, first.slots.first().key))
+                assert(host.click(stalePrefix).status != 0, "even the same prefix key cannot reuse a prior window generation")
+
+                val latePickup = host.capture(DynamicSlotTarget(ACCESSORIES_ID, shifted.generation, functionalKey))
+                val picked = host.click(latePickup)
+                assert(picked.status == 0 && picked.stock.cursor.`is`(Items.APPLE) && band.stacks.getStackInSlot(lateIndex).isEmpty &&
+                    band.cosmeticStacks.getStackInSlot(lateIndex).count == 3,
+                    "a late visible key uses the original functional handler and the single host cursor")
+                assert(host.click(latePickup).status != 0 && player.containerMenu.carried.`is`(Items.APPLE) &&
+                    band.stacks.getStackInSlot(lateIndex).isEmpty, "replaying the same late click cannot apply it twice")
+                val returned = player.containerMenu.carried
+                player.containerMenu.carried = ItemStack.EMPTY
+                band.stacks.setStackInSlot(lateIndex, returned)
+
+                val mode = CuriosViewRequest(cosmetic = true)
+                val modeChange = host.command(CuriosCommands.SELECT_VIEW, SelectCuriosView(shifted.generation, mode))
+                val cosmeticStart = requireNotNull(modeChange.stock).stock.dynamicGroups.single()
+                val startDisplay = requireNotNull(CuriosStock.decode(cosmeticStart.metadata, cosmeticStart.slots.size))
+                assert(modeChange.result is CommandFinal.Completed && cosmeticStart.generation != shifted.generation &&
+                    startDisplay.selected == mode && cosmeticStart.slots.first().key == CuriosAddress(BAND, 0, true).key &&
+                    startDisplay.stockIndex(lateIndex) == null, "the same command switches category and the requested window resets to the prefix")
+                val cosmeticTail = tail.copy(cosmetic = true)
+                val cosmeticChange = host.command(CuriosCommands.SELECT_VIEW, SelectCuriosView(cosmeticStart.generation, cosmeticTail))
+                val current = requireNotNull(cosmeticChange.stock).stock.dynamicGroups.single()
+                val display = requireNotNull(CuriosStock.decode(current.metadata, current.slots.size))
+                val stockIndex = requireNotNull(display.stockIndex(lateIndex))
+                assert(cosmeticChange.result is CommandFinal.Completed && display.selected == cosmeticTail &&
+                    current.slots.takeLast(2).map { it.key } == listOf(bandKey, fallbackKey),
+                    "cosmetic mode retains the late logical order and falls back to real functional-only slots")
+                band.activeStates[lateIndex] = false
                 val disallowed = host.command(CuriosCommands.SET_RENDERING,
-                    SetCuriosRendering(current.generation, CuriosAddress("no_toggle", 0, false).key, false))
+                    SetCuriosRendering(current.generation, fallbackKey, false))
                 assert(disallowed.result == CommandFinal.Rejected(CommandRejection.UNAUTHORIZED) && noToggle.renders[0],
                     "Curios must permit rendering control on the current exact type")
                 val foreignStart = otherHost.expand(ACCESSORIES_ID)
                 val foreignGen = requireNotNull(foreignStart.stock).stock.dynamicGroups.single().generation
                 assert(foreignGen != current.generation, "player generations are isolated")
                 val rejected = otherHost.command(CuriosCommands.SET_RENDERING, SetCuriosRendering(current.generation, bandKey, false))
-                assert(rejected.result == CommandFinal.Rejected(CommandRejection.STALE_TARGET) && foreign.renders[49],
+                assert(rejected.result == CommandFinal.Rejected(CommandRejection.STALE_TARGET) && foreign.renders[lateIndex],
                     "another actual player's generation cannot mutate this player's corresponding slot")
                 val applied = host.command(CuriosCommands.SET_RENDERING, SetCuriosRendering(current.generation, bandKey, false))
                 val updated = requireNotNull(applied.stock).stock.dynamicGroups.single()
-                val updatedFlags = requireNotNull(CuriosPage.decode(updated.metadata, updated.slots.size)).cells[1]
-                assert(applied.result is CommandFinal.Completed && !band.renders[49] && band.renders[1] &&
+                val updatedFlags = requireNotNull(CuriosStock.decode(updated.metadata, updated.slots.size)).cells[stockIndex]
+                assert(applied.result is CommandFinal.Completed && !band.renders[lateIndex] && band.renders[stockIndex] &&
                     !updatedFlags.rendering && !updatedFlags.active && updatedFlags.toggleAllowed &&
-                    updated.slots[1].active && band.stacks.getStackInSlot(49).count == 1 && band.cosmeticStacks.getStackInSlot(49).count == 3,
+                    updated.slots[stockIndex].active &&
+                    band.stacks.getStackInSlot(lateIndex).count == 1 && band.cosmeticStacks.getStackInSlot(lateIndex).count == 3,
                     "authoritative render command changes the real index, not the flattened index or either item")
 
-                val replacement = group(player, size = 50)
-                replacement.cosmeticStacks.setStackInSlot(49, ItemStack(Items.CHARCOAL, 2))
+                val replacement = group(player, size = 150)
+                replacement.cosmeticStacks.setStackInSlot(lateIndex, ItemStack(Items.CHARCOAL, 2))
                 install(player, BAND to replacement, "no_toggle" to noToggle)
                 val staleAction = host.click(host.capture(DynamicSlotTarget(ACCESSORIES_ID, current.generation, bandKey)))
                 val staleRender = host.command(CuriosCommands.SET_RENDERING, SetCuriosRendering(current.generation, bandKey, false))
-                val stalePaging = host.command(CuriosCommands.SELECT_PAGE, SelectCuriosPage(current.generation, CuriosPageRequest()))
+                val staleView = host.command(CuriosCommands.SELECT_VIEW, SelectCuriosView(current.generation, CuriosViewRequest()))
                 assert(staleAction.status != 0 && staleRender.result == CommandFinal.Rejected(CommandRejection.STALE_TARGET) &&
-                    stalePaging.result == CommandFinal.Rejected(CommandRejection.STALE_TARGET) && player.containerMenu.carried.isEmpty &&
-                    replacement.renders[49] && replacement.cosmeticStacks.getStackInSlot(49).count == 2,
-                    "same-sized replacement retires the old slot, paging and render commands")
+                    staleView.result == CommandFinal.Rejected(CommandRejection.STALE_TARGET) && player.containerMenu.carried.isEmpty &&
+                    replacement.renders[lateIndex] && replacement.cosmeticStacks.getStackInSlot(lateIndex).count == 2,
+                    "same-sized replacement retires the old slot, view and render commands")
 
-                replacement.cosmeticStacks.setStackInSlot(49, ItemStack.EMPTY)
+                replacement.cosmeticStacks.setStackInSlot(lateIndex, ItemStack.EMPTY)
                 val late = host.stock().dynamicGroups.single()
-                replacement.shrink(48)
+                replacement.shrink(148)
                 assert(host.stock().dynamicGroups.isEmpty(), "pending Curios resize is not driven by a host observation")
                 replacement.update()
                 val shrunk = host.stock().dynamicGroups.single()
-                val clamped = requireNotNull(CuriosPage.decode(shrunk.metadata, shrunk.slots.size))
-                assert(shrunk.generation != late.generation && clamped.pages == 1 && clamped.selected == CuriosPageRequest(cosmetic = true) &&
+                val clamped = requireNotNull(CuriosStock.decode(shrunk.metadata, shrunk.slots.size))
+                assert(shrunk.generation != late.generation && clamped.total == 3 && clamped.selected == mode &&
                     shrunk.slots.none { it.key == bandKey },
-                    "live native shrink clamps the gone page while keeping the surviving inventory category")
+                    "live native shrink clamps the vanished window while keeping the surviving inventory category")
                 host.expand(ACCESSORIES_ID, expanded = false)
                 assert(host.stock().dynamicGroups.isEmpty(), "collapse revokes the dynamic group")
                 val fresh = requireNotNull(host.expand(ACCESSORIES_ID).stock).stock.dynamicGroups.single()
-                val freshDisplay = requireNotNull(CuriosPage.decode(fresh.metadata, fresh.slots.size))
-                assert(fresh.generation != current.generation && freshDisplay.selected == CuriosPageRequest(),
-                    "re-expansion obtains a fresh page and authority; it does not restore old UI selection")
+                val freshDisplay = requireNotNull(CuriosStock.decode(fresh.metadata, fresh.slots.size))
+                assert(fresh.generation != current.generation && freshDisplay.selected == CuriosViewRequest(),
+                    "re-expansion obtains fresh stock and authority; it does not restore old UI selection")
                 val oldIntent = host.capture(DynamicSlotTarget(ACCESSORIES_ID, fresh.generation, fresh.slots.first().key))
                 host.retire()
                 val retired = host.click(oldIntent)
@@ -424,30 +471,61 @@ object CuriosAccessoriesGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = "compat_curios")
-    fun nativePagesBoundOnlyVisibleCellsAndUseIndependentRealHandlers(helper: GameTestHelper) {
+    fun nativeStockWindowsCoverAllVisibleCellsAndUseIndependentRealHandlers(helper: GameTestHelper) {
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()
             val other = players.create()
-            val first = group(player, BAND, 134)
+            val first = group(player, BAND, 233)
             val hidden = group(player, "invisible", 7, visible = false)
             val last = group(player, "functional_only", 5, cosmetics = false, toggle = false)
             install(player, BAND to first, "invisible" to hidden, "functional_only" to last)
             val native = player.containerMenu.slots.toList()
-            val functional = page(player, 2)
-            val cosmetic = page(player, Int.MAX_VALUE, true)
-            assert(functional.display.pages == 3 && cosmetic.display.selected.page == 2 &&
-                page(player).cells.size == 48 && cosmetic.cells.size == 43, "native page limit must not truncate the 139 visible real positions")
-            assert(cosmetic.cells.first().address.index == 96 &&
-                cosmetic.cells.take(38).all { it.address.cosmetic && it.backing === first.cosmeticStacks } &&
+            val initial = view(player)
+            val intermediate = view(player, 104)
+            val functional = view(player, Int.MAX_VALUE)
+            val cosmetic = view(player, Int.MAX_VALUE, true)
+            assert(initial.display.total == 238 && functional.display.selected.tailStart == 142 &&
+                initial.display.windowStart(Int.MIN_VALUE) == MAX_CURIO_STRIP_SLOTS && initial.display.windowStart(Int.MAX_VALUE) == 142 &&
+                listOf(initial, intermediate, functional, cosmetic).all { it.cells.size == MAX_SLOTS_PER_GROUP },
+                "bounded stock never truncates the real total and clamps requests at the edges")
+            val orderedKeys = (0 until 233).map { CuriosAddress(BAND, it, false).key } +
+                (0 until 5).map { CuriosAddress("functional_only", it, false).key }
+            val allWindowKeys = listOf(initial, intermediate, functional)
+                .flatMap { it.cells.map { cell -> cell.address.key } }.distinct()
+            assert(allWindowKeys == orderedKeys &&
+                functional.cells.take(MAX_CURIO_STRIP_SLOTS).map { it.address.key } == orderedKeys.take(MAX_CURIO_STRIP_SLOTS),
+                "ordered successive stock windows reach every real visible position and preserve the strip")
+            assert(functional.display.stockIndex(31) == 31 && functional.display.stockIndex(32) == null &&
+                functional.display.stockIndex(141) == null && functional.display.stockIndex(142) == 32 &&
+                functional.display.stockIndex(237) == MAX_SLOTS_PER_GROUP - 1 && functional.display.stockIndex(238) == null &&
+                functional.display.stockIndex(-1) == null,
+                "flattened stock lookup rejects gaps and resolves both the strip and the current tail")
+            assert(cosmetic.cells[MAX_CURIO_STRIP_SLOTS].address.index == 142 &&
+                cosmetic.cells.dropLast(5).all { it.address.cosmetic && it.backing === first.cosmeticStacks } &&
                 cosmetic.cells.takeLast(5).all { !it.address.cosmetic && it.backing === last.stacks },
                 "cosmetic mode substitutes only capable groups and preserves real index and native order")
             assert(functional.cells.first().backing === first.stacks && functional.cells.first().address.key != cosmetic.cells.first().address.key,
                 "functional and cosmetic positions never alias")
-            assert(CuriosPage.decode(cosmetic.display.encode(), cosmetic.cells.size) == cosmetic.display,
-                "metadata keeps bounded atomic page state with no item contents")
-            assert(page(other).cells.none { it.backing === first.stacks } &&
+            val encoded = cosmetic.display.encode()
+            assert(CuriosStock.decode(encoded, cosmetic.cells.size) == cosmetic.display &&
+                CuriosStock.decode(encoded, cosmetic.cells.size - 1) == null &&
+                CuriosStock.decode(cosmetic.display.copy(selected = CuriosViewRequest(143, true)).encode(), cosmetic.cells.size) == null,
+                "metadata decodes only a canonical stock window with flags for every real slot")
+            assert(view(other).cells.none { it.backing === first.stacks } &&
                 player.containerMenu.slots.zip(native).all { (actual, prior) -> actual === prior } &&
                 player.containerMenu.slots.size == native.size, "real players and the host's original native slots stay separate")
+
+            install(player, "invisible" to hidden, "functional_only" to last)
+            val fallback = view(player, Int.MAX_VALUE, true)
+            assert(fallback.display.total == 5 && !fallback.display.hasCosmetics && fallback.display.selected == CuriosViewRequest() &&
+                fallback.cells.all { it.backing === last.stacks }, "hidden cosmetic groups cannot prevent fallback to the surviving functional view")
+
+            val fits = group(player, size = MAX_SLOTS_PER_GROUP)
+            install(player, BAND to fits)
+            val all = view(player, Int.MAX_VALUE)
+            assert(all.display.total == MAX_SLOTS_PER_GROUP && all.display.selected == CuriosViewRequest() &&
+                all.cells.indices.all { all.display.stockIndex(it) == it && all.cells[it].address.index == it },
+                "at the stock limit the window remains canonical and contiguous")
         }
         helper.succeed()
     }
@@ -460,8 +538,8 @@ object CuriosAccessoriesGameTests {
             val inventory = CuriosApi.getCuriosInventory(player).orElseThrow()
             val group = group(player)
             install(player, BAND to group)
-            val baseline = page(player)
-            val cosmeticBaseline = page(player, cosmetic = true)
+            val baseline = view(player)
+            val cosmeticBaseline = view(player, cosmetic = true)
             val apples = owned(player, Items.APPLE)
             val carrots = owned(player, Items.CARROT)
             val modifier = ResourceLocation.fromNamespaceAndPath("latticeui_compat", "equip_expansion")
@@ -470,8 +548,8 @@ object CuriosAccessoriesGameTests {
             group.stacks.setStackInSlot(0, equipped)
             val nativeTick = CuriosEventHandler()
             nativeTick.tick(EntityTickEvent.Post(player))
-            val expanded = page(player)
-            assert(expanded.cells.size == 4 && page(player, cosmetic = true).cells.size == 4 && expanded.structure != baseline.structure,
+            val expanded = view(player)
+            assert(expanded.cells.size == 4 && view(player, cosmetic = true).cells.size == 4 && expanded.structure != baseline.structure,
                 "native equipment modifier expands both handlers, invalidating the previous real slot generation")
             group.stacks.setStackInSlot(3, ItemStack(Items.APPLE, 3))
             group.cosmeticStacks.setStackInSlot(3, ItemStack(Items.CARROT, 2))
@@ -479,8 +557,8 @@ object CuriosAccessoriesGameTests {
 
             group.stacks.setStackInSlot(0, ItemStack.EMPTY)
             nativeTick.tick(EntityTickEvent.Post(player))
-            val functional = page(player)
-            val cosmetic = page(player, cosmetic = true)
+            val functional = view(player)
+            val cosmetic = view(player, cosmetic = true)
             inventory.handleInvalidStacks()
             inventory.handleInvalidStacks()
             assert(functional.cells.size == 2 && cosmetic.cells.size == 2 &&
@@ -505,23 +583,23 @@ object CuriosAccessoriesGameTests {
             val cosmetic = band.cosmeticStacks
             functional.setStackInSlot(1, ItemStack(Items.APPLE, 3))
             cosmetic.setStackInSlot(1, ItemStack(Items.CARROT, 2))
-            val prior = page(player).cells[1].slot(player)
+            val prior = view(player).cells[1].slot(player)
             band.shrink(1)
             // Curios' own dirty signal can be drained independently (e.g. its clear-cache
             // guard leaves update pending). Only the observed flag is authoritative.
             inventory.updatingInventories.clear()
-            assert(CuriosInventory.page(player, CuriosPageRequest()) == null &&
+            assert(CuriosInventory.view(player, CuriosViewRequest()) == null &&
                 CuriosSources.resolve(player, CuriosSources.Position(BAND, 1)) == null &&
                 !prior.mayPickup(player) && !prior.mayPlace(ItemStack(Items.APPLE)) &&
                 functional.slots == 2 && cosmetic.slots == 2 &&
                 functional.getStackInSlot(1).count == 3 && cosmetic.getStackInSlot(1).count == 2,
                 "host, source and prior validation must not drive Curios' pending modifier or cosmetic truncation")
             band.update()
-            assert(page(player).cells.size == 1 && functional.slots == 1 && cosmetic.slots == 1,
+            assert(view(player).cells.size == 1 && functional.slots == 1 && cosmetic.slots == 1,
                 "only the native Curios update settles the shrink")
             val tag = inventory.writeTag()
             inventory.readTag(tag)
-            assert(CuriosInventory.page(player, CuriosPageRequest()) == null &&
+            assert(CuriosInventory.view(player, CuriosViewRequest()) == null &&
                 CuriosSources.positions(player).isEmpty() && inventory.curios[BAND] === band,
                 "observation does not initialize Curios' deserialized attachment")
             assert(CuriosApi.getCuriosInventory(player).orElseThrow().curios[BAND] !== band,
@@ -543,14 +621,14 @@ object CuriosAccessoriesGameTests {
             oversized.cosmeticStacks.setStackInSlot(3, ItemStack(Items.CARROT, 2))
             removed.stacks.setStackInSlot(0, ItemStack(Items.CHARCOAL))
             removed.cosmeticStacks.setStackInSlot(0, ItemStack(Items.GOLD_NUGGET))
-            val before = page(player)
+            val before = view(player)
             val apples = owned(player, Items.APPLE)
             val carrots = owned(player, Items.CARROT)
             val charcoal = owned(player, Items.CHARCOAL)
             val gold = owned(player, Items.GOLD_NUGGET)
             CuriosEventHandler().onDatapackSync(OnDatapackSyncEvent(player.server.playerList, player))
             val inventory = CuriosApi.getCuriosInventory(player).orElseThrow()
-            val after = page(player)
+            val after = view(player)
             inventory.handleInvalidStacks()
             inventory.handleInvalidStacks()
             assert(after.structure != before.structure && inventory.curios[BAND] !== oversized &&
@@ -577,7 +655,7 @@ object CuriosAccessoriesGameTests {
             real.cosmeticStacks.setStackInSlot(0, ItemStack(Items.CARROT, 2))
             val address = CuriosSources.Position(BAND, 0)
             val at = requireNotNull(CuriosSources.resolve(player, address))
-            assert(at.stack.`is`(Items.APPLE) && CuriosSources.positions(player).count() == 2 && page(player).cells.isEmpty(),
+            assert(at.stack.`is`(Items.APPLE) && CuriosSources.positions(player).count() == 2 && view(player).cells.isEmpty(),
                 "hidden functional inventory is real carried stock, unlike cosmetics or GUI visibility")
             val calls = mutableListOf<Pair<Int, Int>>()
             requireNotNull(CuriosSources.watchHandlerMutation(at) { old ->
@@ -667,8 +745,8 @@ object CuriosAccessoriesGameTests {
             try {
                 assert(CuriosApi.getCurio(ItemStack(Items.PRISMARINE_SHARD)).isPresent,
                     "the runtime Curios item capability must see the test registration")
-                val functional = page(player).cells[0].slot(player)
-                val cosmetic = page(player, cosmetic = true).cells[1].slot(player)
+                val functional = view(player).cells[0].slot(player)
+                val cosmetic = view(player, cosmetic = true).cells[1].slot(player)
                 assert(functional.safeInsert(ItemStack(Items.APPLE)).`is`(Items.APPLE) && functional.item.isEmpty,
                     "Curios' real item validation rejects an incompatible item")
                 assert(functional.safeInsert(ItemStack(Items.PRISMARINE_SHARD)).isEmpty &&

@@ -85,7 +85,7 @@ class CompatLayoutTest {
                         val id = requireNotNull(layout.addModule(type)).instanceId
                         fun view() = layout.moduleViews.single { it.instanceId == id }
                         val isJei = definition == CompatModuleDefinitions.jeiBrowser
-                        assertEquals(if (isJei) ModuleSize(162, 144) else ModuleSize(198, 198), view().size)
+                        assertEquals(if (isJei) ModuleSize(162, 144) else ModuleSize(72, 18), view().size)
                         assertTrue(store.saveEdit(layout))
                         var saveAllowed = true
                         GridEditingPanelFixture(layout) { saveAllowed && store.saveEdit(layout) }.use { panel ->
@@ -96,17 +96,20 @@ class CompatLayoutTest {
                             fun plus(key: String) = panel.widgets().filterIsInstance<Button>().single {
                                 it.y == field(key).y && it.message == Component.literal("+")
                             }
-                            assertEquals(if (isJei) "18" else "22", field("width").value)
-                            assertEquals(if (isJei) "16" else "22", field("height").value)
+                            fun hasField(key: String) = panel.widgets().filterIsInstance<EditBox>().any {
+                                it.message == Component.translatable("screen.latticeui.inplace.$key")
+                            }
+                            assertEquals(if (isJei) "18" else "8", field("width").value)
+                            if (isJei) assertEquals("16", field("height").value) else assertFalse(hasField("height"))
                             assertEquals(Component.translatable("latticeui.configuration.defaults.size_range",
-                                if (isJei) 8 else 22, 64, if (isJei) 8 else 22, 64, 2, 2), panel.tooltip(field("width")))
+                                if (isJei) 8 else 2, 64, if (isJei) 8 else 2, if (isJei) 64 else 2, 2, 2), panel.tooltip(field("width")))
                             assertEquals(Component.translatable("screen.latticeui.inplace.step", field("width").message, "+2",
                                 Component.translatable("screen.latticeui.inplace.grid_unit")), panel.tooltip(plus("width")))
                             panel.click(plus("width"))
-                            assertEquals(if (isJei) 180 else 216, view().size.width, "one button step remains 2 layout grid units, not 2 GUI pixels or item slots")
-                            panel.enter(field("height"), if (isJei) "19" else "25")
-                            assertEquals(if (isJei) 162 else 216, view().size.height, "the original two-unit legal lattice and lower tie remain in effect")
+                            assertEquals(if (isJei) 180 else 90, view().size.width, "one button step remains 2 layout grid units, not 2 GUI pixels or item slots")
                             if (isJei) {
+                                panel.enter(field("height"), "19")
+                                assertEquals(162, view().size.height, "the original two-unit legal lattice and lower tie remain in effect")
                                 fun label(id: String) = Component.translatable("screen.latticeui.inplace.variant_size",
                                     Component.translatable("screen.latticeui_compat.jei_browser.variant.$id"), 20, 18)
                                 val owner = panel.choiceFields().first()
@@ -117,17 +120,27 @@ class CompatLayoutTest {
                                 assertTrue(panel.key(GLFW_KEY_DOWN)); assertTrue(panel.key(GLFW_KEY_ENTER)); panel.rebuild()
                                 assertEquals("compact_bottom", view().variantId)
                                 assertEquals(ModuleSize(180, 162), view().size)
+                            } else {
+                                panel.click(panel.choiceFields().first())
+                                assertTrue(panel.key(GLFW_KEY_DOWN)); assertTrue(panel.key(GLFW_KEY_ENTER)); panel.rebuild()
+                                assertEquals("vertical", view().variantId)
+                                assertEquals(ModuleSize(18, 18), view().size)
+                                assertFalse(hasField("width"))
+                                assertEquals("2", field("height").value)
+                                panel.click(plus("height"))
+                                assertEquals(ModuleSize(18, 36), view().size)
                             }
                             val before = view().size
                             val file = store.path(scope, kind)
                             val bytes = Files.readAllBytes(file)
                             saveAllowed = false
-                            panel.enter(field("width"), if (isJei) "22" else "26")
+                            val variableAxis = if (isJei) "width" else "height"
+                            panel.enter(field(variableAxis), if (isJei) "22" else "9")
                             assertEquals(before, view().size)
                             org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, Files.readAllBytes(file))
                             saveAllowed = true
-                            panel.enter(field("width"), if (isJei) "22" else "26")
-                            assertEquals(if (isJei) 198 else 234, view().size.width)
+                            panel.enter(field(variableAxis), if (isJei) "22" else "9")
+                            assertEquals(if (isJei) ModuleSize(198, 162) else ModuleSize(18, 72), view().size)
                             val reopened = store.open(scope, kind)
                             try {
                                 assertEquals(view().size, reopened.moduleViews.single().size)
@@ -138,6 +151,22 @@ class CompatLayoutTest {
                 }
             } }
         }
+
+    @Test
+    fun `accessories variants are four slot horizontal and vertical strips by default in both layouts`() {
+        val definition = CompatModuleDefinitions.curiosAccessories
+        assertEquals(listOf("horizontal", "vertical"), definition.variants.map { it.id })
+        assertEquals(listOf(
+            FootprintSpec.Resizable(ModuleGridSize(2, 2), ModuleGridSize(64, 2), ModuleGridSize(2, 2), ModuleGridSize(8, 2)),
+            FootprintSpec.Resizable(ModuleGridSize(2, 2), ModuleGridSize(2, 64), ModuleGridSize(2, 2), ModuleGridSize(2, 8)),
+        ), definition.variants.map { it.footprint })
+        val registry = ModuleRegistry.Builder(includeBuiltIns = false).apply { register(definition) }.freeze()
+        val type = requireNotNull(registry.find(definition.id))
+        for (kind in LayoutKind.entries) {
+            assertEquals(listOf("horizontal", "vertical"), type.variantsFor(kind).map { it.stableId })
+            assertEquals("horizontal", type.defaultVariantFor(kind).stableId)
+        }
+    }
 
     @Test
     fun `accessories controls persist per layout but the retired Curios module is not restored as the new module`() {
@@ -172,7 +201,7 @@ class CompatLayoutTest {
             val exported = store.exportLayout(layout) as LayoutTransferResult.Exported
             val json = Files.readString(exported.path)
             assertTrue(json.contains(setting.id))
-            listOf(legacyId, "generation", "page", "cosmetic", "stack").forEach {
+            listOf(legacyId, "generation", "tailStart", "scrollAnchor", "cosmetic", "stack").forEach {
                 assertFalse(json.contains(it), "presentation preferences must not export old module records or live state: $it")
             }
         }.close()
@@ -183,6 +212,7 @@ class CompatLayoutTest {
             layout.resize(1400, 900)
             layout.setMode(LayoutMode.EDIT)
             assertTrue(requireNotNull(layout.addModule(type)).settings[setting])
+            assertTrue(layout.addModule(type) == null, "the shared overlay also has a singleton strip")
         }.close()
     }
 

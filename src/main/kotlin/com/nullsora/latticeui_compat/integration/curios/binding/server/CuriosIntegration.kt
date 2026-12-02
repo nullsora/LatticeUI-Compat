@@ -18,7 +18,7 @@ object CuriosIntegration {
     fun register() {
         if (registered) return
         ServerModuleSlots.register(ACCESSORIES_ID, CuriosAccessories::slots)
-        ServerCommands.register(CuriosCommands.SELECT_PAGE, CuriosAccessories::selectPage)
+        ServerCommands.register(CuriosCommands.SELECT_VIEW, CuriosAccessories::selectView)
         ServerCommands.register(CuriosCommands.SET_RENDERING, CuriosAccessories::setRendering)
         NeoForge.EVENT_BUS.addListener { event: PlayerEvent.PlayerLoggedOutEvent ->
             (event.entity as? ServerPlayer)?.let(CuriosSources::forget)

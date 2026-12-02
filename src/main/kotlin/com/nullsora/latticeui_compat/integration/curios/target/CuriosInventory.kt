@@ -1,10 +1,12 @@
 package com.nullsora.latticeui_compat.integration.curios.target
 
+import com.nullsora.latticeui.api.server.inventory.ServerModuleSlots
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosAddress
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCellFlags
-import com.nullsora.latticeui_compat.integration.curios.shared.CuriosPage
-import com.nullsora.latticeui_compat.integration.curios.shared.CuriosPageRequest
-import com.nullsora.latticeui_compat.integration.curios.shared.MAX_PAGE_SLOTS
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosStock
+import com.nullsora.latticeui_compat.integration.curios.shared.CuriosViewRequest
+import com.nullsora.latticeui_compat.integration.curios.shared.MAX_CURIO_STRIP_SLOTS
+import com.nullsora.latticeui_compat.integration.curios.shared.MAX_CURIO_TAIL_SLOTS
 import net.minecraft.core.NonNullList
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
@@ -13,7 +15,6 @@ import net.minecraft.world.item.ItemStack
 import net.neoforged.neoforge.network.PacketDistributor
 import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler
 import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler
-import top.theillusivec4.curios.common.CuriosConfig
 import top.theillusivec4.curios.common.capability.CurioInventory
 import top.theillusivec4.curios.common.inventory.CurioSlot
 import top.theillusivec4.curios.common.network.server.sync.SPacketSyncRender
@@ -28,8 +29,7 @@ internal object CuriosInventory {
     private data class Structure(
         val attachment: Reference,
         val nativeReplacement: Long,
-        val page: CuriosPageRequest,
-        val pageSize: Int,
+        val selected: CuriosViewRequest,
         val groups: List<GroupStructure>,
     )
 
@@ -59,7 +59,7 @@ internal object CuriosInventory {
         val flags: CuriosCellFlags
             get() = CuriosCellFlags(actives[address.index], !canToggleRender || renders[address.index], canToggleRender)
 
-        // 9.5.1 uses CurioSlot for both native page modes, not CosmeticCurioSlot.
+        // 9.5.1 uses CurioSlot for both native inventory modes, not CosmeticCurioSlot.
         // SlotItemHandler delegates insertion validation and extraction to the correct real handler;
         // CurioSlot supplies Curios' additional equip-from-use callback.
         fun slot(owner: ServerPlayer, leaseIsCurrent: () -> Boolean = { true }): CurioSlot {
@@ -101,7 +101,7 @@ internal object CuriosInventory {
         }
     }
 
-    internal data class NativePage(val structure: Any, val display: CuriosPage, val cells: List<NativeCell>)
+    internal data class NativeView(val structure: Any, val display: CuriosStock, val cells: List<NativeCell>)
 
     private data class Group(
         val id: String,
@@ -133,7 +133,7 @@ internal object CuriosInventory {
                 native.hasCosmetic() == hasCosmetic && native.canToggleRendering() == toggle
     }
 
-    fun page(player: ServerPlayer, selection: CuriosPageRequest): NativePage? {
+    fun view(player: ServerPlayer, selection: CuriosViewRequest): NativeView? {
         if (!player.server.isSameThread || player.isRemoved || !player.isAlive || player.hasDisconnected()) return null
         val attachment = CuriosObservation.attachment(player) ?: return null
         val installation = CuriosSources.structure(player)
@@ -151,33 +151,38 @@ internal object CuriosInventory {
         val hasCosmetics = visible.any { it.hasCosmetic && it.count > 0 }
         val cosmetic = selection.cosmetic && hasCosmetics
         val count = visible.sumOf { it.count.toLong() }
-        val pageSize = CuriosConfig.SERVER.maxSlotsPerPage.get().coerceIn(1, MAX_PAGE_SLOTS)
-        val pages = ((count + pageSize - 1) / pageSize).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-        val selected = CuriosPageRequest(selection.page.coerceIn(0, pages - 1), cosmetic)
-        var skip = selected.page.toLong() * pageSize
-        val cells = ArrayList<NativeCell>(minOf(pageSize.toLong(), count).toInt())
-        for (group in visible) {
-            if (cells.size == pageSize) break
-            if (skip >= group.count) {
-                skip -= group.count
-                continue
+        if (count > Int.MAX_VALUE) return null
+        val total = count.toInt()
+        val selected = CuriosViewRequest(CuriosStock.windowStart(total, selection.tailStart), cosmetic)
+        val cells = ArrayList<NativeCell>(minOf(total, ServerModuleSlots.MAX_SLOTS_PER_GROUP))
+
+        fun appendRange(start: Int, length: Int) {
+            var skip = start
+            var remaining = length
+            for (group in visible) {
+                if (remaining == 0) break
+                if (skip >= group.count) {
+                    skip -= group.count
+                    continue
+                }
+                val isCosmetic = selected.cosmetic && group.hasCosmetic
+                val backing = if (isCosmetic) group.cosmetic else group.function
+                val take = minOf(group.count - skip, remaining)
+                for (index in skip until skip + take) {
+                    cells += NativeCell(CuriosAddress(group.id, index, isCosmetic), backing, group.renders, group.actives,
+                        group.toggle) { owner -> owner === player && group.stillInstalled(owner, attachment, installation) }
+                }
+                remaining -= take
+                skip = 0
             }
-            val isCosmetic = cosmetic && group.hasCosmetic
-            val backing = if (isCosmetic) group.cosmetic else group.function
-            val start = skip.toInt()
-            val take = minOf(group.count - start, pageSize - cells.size)
-            for (index in start until start + take) {
-                cells += NativeCell(CuriosAddress(group.id, index, isCosmetic), backing, group.renders, group.actives,
-                    group.toggle) { owner -> owner === player && group.stillInstalled(owner, attachment, installation) }
-            }
-            skip = 0
         }
+
+        appendRange(0, minOf(total, MAX_CURIO_STRIP_SLOTS))
+        appendRange(selected.tailStart, (total - selected.tailStart).coerceIn(0, MAX_CURIO_TAIL_SLOTS))
         if (cells.isNotEmpty() && !CuriosSourceHooks.extractionAvailable()) return null
-        val minimumColumns = CuriosConfig.SERVER.minimumColumns.get().coerceIn(1, 8)
-        val columns = ((cells.size + 7) / 8).coerceIn(minOf(cells.size, minimumColumns), 8)
-        return NativePage(
-            Structure(Reference(attachment), installation, selected, pageSize, groups.map { it.structure() }),
-            CuriosPage(selected, pages, columns, hasCosmetics, cells.map { it.flags }),
+        return NativeView(
+            Structure(Reference(attachment), installation, selected, groups.map { it.structure() }),
+            CuriosStock(selected, total, hasCosmetics, cells.map { it.flags }),
             cells,
         )
     }
