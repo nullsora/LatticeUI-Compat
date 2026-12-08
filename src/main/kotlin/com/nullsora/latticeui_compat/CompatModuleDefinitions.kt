@@ -10,6 +10,7 @@ import com.nullsora.latticeui.api.SettingsSchema
 import com.nullsora.latticeui.api.StringSetting
 import com.nullsora.latticeui.api.LayoutKind
 import com.nullsora.latticeui.api.ModuleGridSize
+import com.nullsora.latticeui.api.ModuleTitleDisplay
 import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
 
 /** Common display declarations contain no optional-target or Minecraft client types. */
@@ -28,6 +29,8 @@ object CompatModuleDefinitions {
         },
         defaultVariantId = "compact_top",
         settings = SettingsSchema(1, listOf(jeiQuery)),
+        supportsHoverTitle = true,
+        defaultTitleDisplay = ModuleTitleDisplay.ON_HOVER,
     )
 
     val curiosRenderControls = BooleanSetting("show_render_controls", true, SettingSharing.SHARED_DISPLAY)
@@ -47,6 +50,8 @@ object CompatModuleDefinitions {
         ),
         defaultVariantId = "horizontal",
         settings = SettingsSchema(1, listOf(curiosRenderControls)),
+        supportsHoverTitle = true,
+        defaultTitleDisplay = ModuleTitleDisplay.ON_HOVER,
     )
 
     val jeiBookmarks = ModuleDefinition(
@@ -60,5 +65,7 @@ object CompatModuleDefinitions {
             ))
         },
         defaultVariantId = "pages_top",
+        supportsHoverTitle = true,
+        defaultTitleDisplay = ModuleTitleDisplay.ON_HOVER,
     )
 }

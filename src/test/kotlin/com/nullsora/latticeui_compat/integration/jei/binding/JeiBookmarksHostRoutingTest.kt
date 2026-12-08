@@ -181,6 +181,7 @@ class JeiBookmarksHostRoutingTest {
             h.session.setMode(LayoutMode.EDIT)
             h.tick()
             assertEquals(LayoutMode.EDIT, surface.state.mode)
+            assertFalse(surface.state.contentVisible)
             h.module.draw(surface)
             assertEquals(listOf(Component.translatable("screen.latticeui_compat.module.jei_bookmarks")), editTitles)
             assertEquals(beforeEdit, listOf(pageChrome, h.native.draws().size, delayed.size, h.bookmarkReads),
@@ -191,6 +192,18 @@ class JeiBookmarksHostRoutingTest {
             assertEquals(beforeEdit[0] + 1, pageChrome)
             assertEquals(beforeEdit[1] + 2, h.native.draws().size, "USE restores the native bookmarks")
             assertEquals(1, editTitles.size, "USE does not paint the edit placeholder")
+            val beforeTitleEdit = listOf(pageChrome, h.native.draws().size, delayed.size)
+            h.host.keepContentInEdit(true)
+            h.session.setMode(LayoutMode.EDIT)
+            h.release(10.0, 30.0) // Observes mode change without waiting for the next provider tick.
+            assertEquals(LayoutMode.EDIT, surface.state.mode)
+            assertTrue(surface.state.contentVisible)
+            h.module.draw(surface)
+            assertEquals(listOf(beforeTitleEdit[0] + 1, beforeTitleEdit[1] + 2, beforeTitleEdit[2]),
+                listOf(pageChrome, h.native.draws().size, delayed.size),
+                "title editing keeps the rendered bookmarks but never schedules a hover tooltip")
+            assertEquals(1, editTitles.size, "title editing does not draw the protection-edit placeholder")
+            assertFalse(h.press(10.0, 30.0))
         }
     }
 

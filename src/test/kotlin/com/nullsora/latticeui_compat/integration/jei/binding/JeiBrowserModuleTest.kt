@@ -37,6 +37,7 @@ import net.neoforged.neoforge.client.settings.KeyConflictContext
 import net.neoforged.neoforge.client.settings.KeyModifier
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -356,12 +357,27 @@ class JeiBrowserModuleTest {
             assertEquals(beforeEdit[0] + 1, searchAndPageChrome)
             assertEquals(beforeEdit[1] + 2, painted.size, "USE restores the typed catalogue")
             assertEquals(2, editTitles.size, "USE does not paint the edit placeholder")
+            val beforeTitleEdit = listOf(searchAndPageChrome, painted.size, delayed.size, queries.queryCount)
+            host.mode = LayoutMode.EDIT
+            host.keepContentInEdit = true
+            module.invalidated(ModuleInvalidation.MODE_CHANGED)
             highlighted.clear()
+            module.draw(surface)
+            assertEquals(listOf(beforeTitleEdit[0] + 1, beforeTitleEdit[1] + 2, beforeTitleEdit[2], beforeTitleEdit[3]),
+                listOf(searchAndPageChrome, painted.size, delayed.size, queries.queryCount),
+                "title editing draws the existing snapshot immediately without tooltips or a new query")
+            assertTrue(highlighted.isEmpty())
+            assertFalse(module.input(ModuleInput.PointerPressed(30.0, 32.0, 0, 0)).consumed)
+            host.tick(module, 55)
+            assertEquals(beforeTitleEdit[3] + 1, queries.queryCount, "visible EDIT refreshes on tick")
+            host.mode = LayoutMode.USE
+            host.keepContentInEdit = false
+            module.invalidated(ModuleInvalidation.MODE_CHANGED)
             queries.valid = false
             module.draw(surface)
             assertTrue(highlighted.isEmpty())
             queries.valid = true
-            host.tick(module, 55)
+            host.tick(module, 56)
             duringPaint = {
                 host.variantId = "compact_bottom"
                 module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
@@ -400,11 +416,18 @@ class JeiBrowserModuleTest {
         val id = requireNotNull(layout.addModule(requireNotNull(registry.find("latticeui_compat:jei_browser")))).instanceId
         layout.setMode(LayoutMode.USE)
         var opening = false
+        lateinit var completedOpening: Runnable
         lateinit var module: ClientModule
         val host = ProviderHost(id, requireNotNull(store.settingsPort(layout, id))) { action ->
             module.invalidated(ModuleInvalidation.INPUT_CANCELLED) // Real host cancels old capture before the synchronous callback.
+            completedOpening = action
             opening = true
-            try { action.run() } finally { opening = false }
+            try {
+                action.run()
+                action.run()
+            } finally {
+                opening = false
+            }
             PageOpenResult.NotOpened
         }
         val queries = NativeInputDirectory { opening }
@@ -413,7 +436,9 @@ class JeiBrowserModuleTest {
         try {
             host.tick(module, 60)
             module.input(click)
-            assertEquals(listOf("second" to NativeQueryAction.RECIPES), queries.opened, "A currently rebound mouse query must use the same typed icon")
+            completedOpening.run()
+            assertEquals(listOf("second" to NativeQueryAction.RECIPES), queries.opened,
+                "The rebound query must open the exact typed icon once inside the page transition")
             host.focus(module, ModuleFocus.TEXT)
             module.input(click)
             assertEquals(1, queries.mouseInputs.size, "Text focus must not reach mouse query matching")
@@ -931,6 +956,7 @@ class JeiBrowserModuleTest {
         private var width = 162
         private var height = 144
         var mode = LayoutMode.USE
+        var keepContentInEdit = false
         var variantId: String? = "compact_top"
         var onContentInvalidated: (() -> Unit)? = null
 
@@ -945,6 +971,7 @@ class JeiBrowserModuleTest {
             focus = currentFocus,
             clientTick = clientTick,
             variantId = variantId,
+            contentVisible = mode == LayoutMode.USE || keepContentInEdit,
         )
 
         override fun invalidateContent(): Boolean {

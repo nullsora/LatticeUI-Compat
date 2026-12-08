@@ -49,9 +49,9 @@ class JeiBrowserModule private constructor(
     private var contentError: String? = null
     private var failedGeneration: Long? = null
     private var frameSerial = 0L
+    private val nativePage = JeiNativePage(context) { frameSerial }
     private var ownInvalidation = false
     private var textStart = 0
-    private var openingPage = false
     private var lastRuntimeGeneration: Long? = null
     // Metadata belongs to one materialized query snapshot. Keep sizes, never renderer handles.
     private var dimensionsFor: QueryResult.Ready? = null
@@ -68,7 +68,7 @@ class JeiBrowserModule private constructor(
     override fun tick(state: ModuleClientSnapshot) {
         if (closed) return
         val live = context.snapshot() ?: return
-        if (state.mode != LayoutMode.USE || live.mode != LayoutMode.USE) {
+        if (!state.contentVisible || !live.contentVisible) {
             textFocused = false
             selecting = false
             discardResult()
@@ -109,21 +109,22 @@ class JeiBrowserModule private constructor(
         val frameState = surface.state
         if (frameState.width != state.width || frameState.height != state.height || frameState.variantId != state.variantId ||
             frameState.contentRevision != state.contentRevision || frameState.settings.revision != state.settings.revision ||
-            frameState.mode != state.mode) return
-        if (state.mode == LayoutMode.EDIT) {
+            frameState.mode != state.mode || frameState.contentVisible != state.contentVisible) return
+        if (!state.contentVisible) {
             (surface as? JeiEditPlaceholderSurface)?.editPlaceholder(Component.translatable("screen.latticeui_compat.module.jei_browser"))
             return
         }
+        fun visibleInSameMode() = context.snapshot()?.let { it.contentVisible && it.mode == state.mode } == true
         val presentation = view()
-        if (context.snapshot()?.mode != LayoutMode.USE) return
+        if (!visibleInSameMode()) return
         surface.chrome(presentation)
         val ready = result as? QueryResult.Ready ?: return
-        if (surface.state.mode != LayoutMode.USE || contentError != null ||
+        if (contentError != null ||
             lastQueryTick != state.clientTick || surface.state.clientTick != state.clientTick ||
               surface.state.width != state.width || surface.state.height != state.height || surface.state.variantId != state.variantId || !queries.isCurrent(ready)) return
         fun currentDrawing(): Boolean {
             val live = context.snapshot() ?: return false
-            return !closed && serial == frameSerial && result === ready && live.mode == LayoutMode.USE &&
+            return !closed && serial == frameSerial && result === ready && live.contentVisible && live.mode == state.mode &&
                 live.width == state.width && live.height == state.height && live.variantId == state.variantId &&
                 live.contentRevision == state.contentRevision && live.settings.revision == state.settings.revision &&
                 live.clientTick == state.clientTick && queries.isCurrent(ready)
@@ -134,16 +135,16 @@ class JeiBrowserModule private constructor(
                 is EntryCallResult.Completed -> Unit
                 is EntryCallResult.Failed -> {
                     block(ready, "Renderer failed: ${call.detail}")
-                    if (context.snapshot()?.mode == LayoutMode.USE) {
+                    if (visibleInSameMode()) {
                         val errorView = view()
-                        if (context.snapshot()?.mode == LayoutMode.USE) surface.chrome(errorView)
+                        if (visibleInSameMode()) surface.chrome(errorView)
                     }
                     return
                 }
                 EntryCallResult.Stale -> { discardResult(); return }
             }
         }
-        val pointer = surface.pointer ?: return
+        val pointer = surface.pointer?.takeIf { state.mode == LayoutMode.USE } ?: return
         val hovered = presentation.cells.firstOrNull { contains(it, pointer) } ?: return
         if (!currentDrawing()) return
         surface.highlight(hovered)
@@ -168,7 +169,7 @@ class JeiBrowserModule private constructor(
         val state = context.snapshot()
         if (state != null) clampPage(state)
         val ready = result as? QueryResult.Ready
-        val cells = if (!closed && state != null && state.mode == LayoutMode.USE && ready != null && contentError == null &&
+        val cells = if (!closed && state != null && state.contentVisible && ready != null && contentError == null &&
             lastQueryTick == state.clientTick && queries.isCurrent(ready)) cells(ready, state) else emptyList()
         val layout = state?.let(::layout)
         val available = ((layout?.search?.width ?: 0) - 5).coerceAtLeast(0)
@@ -193,7 +194,7 @@ class JeiBrowserModule private constructor(
         if (live.mode != LayoutMode.USE) {
             textFocused = false
             selecting = false
-            discardResult()
+            if (!live.contentVisible) discardResult()
             return ModuleInputReply()
         }
         readSettings(live.settings)
@@ -468,17 +469,12 @@ class JeiBrowserModule private constructor(
             return ModuleInputReply(consumed = true)
         }
         val pageAction = action ?: return ModuleInputReply()
-        openingPage = true
-        val page = try { context.openNativePage(Runnable {
-            // The host owns input authorization/transition. This callback is synchronous, and
-            // the query helper independently validates the current typed snapshot before show.
-            if (!closed && result === ready && queries.isCurrent(ready)) {
-                when (queries.open(ready, index, pageAction)) {
-                    is EntryCallResult.Completed -> Unit
-                    else -> if (result === ready) discardResult()
-                }
+        val page = nativePage.open({ !closed && result === ready && queries.isCurrent(ready) }) {
+            when (queries.open(ready, index, pageAction)) {
+                is EntryCallResult.Completed -> Unit
+                else -> if (result === ready) discardResult()
             }
-        }) } finally { openingPage = false }
+        }
         if ((page == PageOpenResult.Opened || page == PageOpenResult.Failed) && result === ready) discardResult()
         return ModuleInputReply(consumed = true)
     }
@@ -569,11 +565,8 @@ class JeiBrowserModule private constructor(
         clearPress = null
         invalidateOnTextFocus = false
         if (reason == ModuleInvalidation.RETIRED) { close(); return }
-        // The host cancels capture/focus before executing an authorized page callback. Revoke
-        // delayed tooltips, but keep this one synchronous stamped argument until the callback.
-        // A resize reflows cached native geometry; the old hover/capture is still revoked above.
-        if (!ownInvalidation && reason != ModuleInvalidation.GEOMETRY_CHANGED &&
-            !(openingPage && reason == ModuleInvalidation.INPUT_CANCELLED)) discardResult()
+        val visibleModeChange = reason == ModuleInvalidation.MODE_CHANGED && context.snapshot()?.contentVisible == true
+        if (!ownInvalidation && !visibleModeChange && !nativePage.retainsSnapshot(reason)) discardResult()
         if (reason == ModuleInvalidation.INPUT_CANCELLED || reason == ModuleInvalidation.MODE_CHANGED) textFocused = false
     }
 

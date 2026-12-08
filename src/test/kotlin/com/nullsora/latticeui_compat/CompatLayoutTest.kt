@@ -6,8 +6,10 @@ import com.nullsora.latticeui.client.session.scope.LayoutEnvironment
 import com.nullsora.latticeui.api.ModuleRegistry
 import com.nullsora.latticeui.api.FootprintSpec
 import com.nullsora.latticeui.api.ModuleDefinition
+import com.nullsora.latticeui.api.ModuleTitleDisplay
 import com.nullsora.latticeui.api.SettingsCommitResult
 import com.nullsora.latticeui.api.LayoutKind
+import com.nullsora.latticeui.api.client.HostGuiRect
 import com.nullsora.latticeui.layout.LayoutMode
 import com.nullsora.latticeui.shared.layout.LayoutScope
 import com.nullsora.latticeui.client.storage.layout.LayoutStore
@@ -35,6 +37,11 @@ class CompatLayoutTest {
         val registry = com.nullsora.latticeui.api.ModuleRegistry.Builder().apply {
             register(CompatModuleDefinitions.jeiBrowser); register(CompatModuleDefinitions.curiosAccessories); register(CompatModuleDefinitions.jeiBookmarks)
         }.freeze()
+        val compat = listOf(CompatModuleDefinitions.jeiBrowser, CompatModuleDefinitions.curiosAccessories, CompatModuleDefinitions.jeiBookmarks)
+        compat.forEach {
+            assertTrue(it.supportsHoverTitle, it.id)
+            assertEquals(ModuleTitleDisplay.ON_HOVER, it.defaultTitleDisplay, it.id)
+        }
         val bytes = requireNotNull(javaClass.getResourceAsStream("/examples/module-defaults.json")).use { it.readBytes() }
         java.nio.file.Files.write(directory.resolve("module-defaults.json"), bytes)
         val warnings = mutableListOf<String>()
@@ -45,9 +52,12 @@ class CompatLayoutTest {
         for (type in registry.types) {
             org.junit.jupiter.api.Assertions.assertEquals(type.allowedKinds.map { it.fileId }.toSet(), json[type.definition.id].asJsonObject.keySet())
             for (kind in type.allowedKinds) {
-                org.junit.jupiter.api.Assertions.assertEquals(com.nullsora.latticeui.layout.ModuleDefaults.author(type, kind), defaults.forModule(type, kind))
-                org.junit.jupiter.api.Assertions.assertEquals(setOf("variant", "size", "anchor", "gridOffset", "present", "hidden", "order", "settings"),
-                    json[type.definition.id].asJsonObject[kind.fileId].asJsonObject.keySet())
+                val author = com.nullsora.latticeui.layout.ModuleDefaults.author(type, kind)
+                assertEquals(author, defaults.forModule(type, kind))
+                val entry = json[type.definition.id].asJsonObject[kind.fileId].asJsonObject
+                assertEquals(setOf("variant", "titleDisplay", "size", "anchor", "gridOffset", "present", "hidden", "order", "settings"),
+                    entry.keySet())
+                assertEquals(author.titleDisplay.id, entry["titleDisplay"].asString)
             }
         }
         org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, java.nio.file.Files.readAllBytes(directory.resolve("module-defaults.json")))
@@ -57,7 +67,7 @@ class CompatLayoutTest {
         @org.junit.jupiter.api.io.TempDir directory: java.nio.file.Path,
     ) {
         val registry = com.nullsora.latticeui.api.ModuleRegistry.Builder().apply { register(CompatModuleDefinitions.jeiBrowser) }.freeze()
-        java.nio.file.Files.writeString(directory.resolve("module-defaults.json"), """{"schema":1,"modules":{"latticeui_compat:jei_browser":{"shared_overlay":{"variant":"compact_bottom","size":[20,18],"present":true,"anchor":"TOP_LEFT","gridOffset":[8,12],"settings":{"query":"configured"}}}}}""")
+        java.nio.file.Files.writeString(directory.resolve("module-defaults.json"), """{"schema":1,"modules":{"latticeui_compat:jei_browser":{"shared_overlay":{"variant":"compact_bottom","titleDisplay":"always","size":[20,18],"present":true,"anchor":"TOP_LEFT","gridOffset":[8,12],"settings":{"query":"configured"}}}}}""")
         val defaults = com.nullsora.latticeui.client.storage.layout.ModuleDefaultsStore(directory).load(registry)
         val store = com.nullsora.latticeui.client.storage.layout.LayoutStore(directory.resolve("layouts"), registry = registry, defaults = defaults)
         val scope = com.nullsora.latticeui.client.session.scope.LayoutEnvironment.singleplayer(directory)
@@ -65,6 +75,9 @@ class CompatLayoutTest {
         val browser = layout.moduleViews.single { it.type.definition.id == CompatModuleDefinitions.jeiBrowser.id }
         org.junit.jupiter.api.Assertions.assertEquals("compact_bottom", browser.variantId)
         org.junit.jupiter.api.Assertions.assertEquals(com.nullsora.latticeui.layout.ModuleSize(180,162), browser.size)
+        assertEquals(ModuleTitleDisplay.ALWAYS, browser.titleDisplay)
+        assertEquals(162.0, requireNotNull(browser.contentBounds).height)
+        assertEquals(171.0, requireNotNull(browser.displayBounds).height)
         org.junit.jupiter.api.Assertions.assertEquals("configured", browser.settings[CompatModuleDefinitions.jeiQuery])
         org.junit.jupiter.api.Assertions.assertEquals("", CompatModuleDefinitions.jeiBrowser.settings.defaults[CompatModuleDefinitions.jeiQuery])
         layout.close()
@@ -80,7 +93,7 @@ class CompatLayoutTest {
                     val type = requireNotNull(registry.find(definition.id))
                     val store = LayoutStore(directory.resolve("${definition.id.substringAfter(':')}-${kind.fileId}"), registry = registry)
                     val scope = LayoutEnvironment.singleplayer(directory.resolve("world"))
-                    val layout = store.open(scope, kind).also { it.resize(1400, 900); it.setMode(LayoutMode.EDIT) }
+                    val layout = store.open(scope, kind).also { it.resize(1400, 900) }
                     try {
                         val id = requireNotNull(layout.addModule(type)).instanceId
                         fun view() = layout.moduleViews.single { it.instanceId == id }
@@ -89,7 +102,9 @@ class CompatLayoutTest {
                         assertTrue(store.saveEdit(layout))
                         var saveAllowed = true
                         GridEditingPanelFixture(layout) { saveAllowed && store.saveEdit(layout) }.use { panel ->
-                            panel.select(requireNotNull(view().displayBounds))
+                            assertEquals(LayoutMode.USE, layout.mode)
+                            panel.select(view())
+                            assertEquals(LayoutMode.EDIT, layout.mode)
                             fun field(key: String) = panel.widgets().filterIsInstance<EditBox>().single {
                                 it.message == Component.translatable("screen.latticeui.inplace.$key")
                             }
@@ -112,8 +127,7 @@ class CompatLayoutTest {
                                 assertEquals(162, view().size.height, "the original two-unit legal lattice and lower tie remain in effect")
                                 fun label(id: String) = Component.translatable("screen.latticeui.inplace.variant_size",
                                     Component.translatable("screen.latticeui_compat.jei_browser.variant.$id"), 20, 18)
-                                val owner = panel.choiceFields().first()
-                                assertEquals(label("compact_top"), owner.message)
+                                val owner = panel.choiceFields().single { it.message == label("compact_top") }
                                 panel.click(owner)
                                 assertEquals(listOf("compact_top", "compact_bottom", "roomy_top", "roomy_bottom").map(::label),
                                     panel.choiceItems().map { it.message })
@@ -121,7 +135,9 @@ class CompatLayoutTest {
                                 assertEquals("compact_bottom", view().variantId)
                                 assertEquals(ModuleSize(180, 162), view().size)
                             } else {
-                                panel.click(panel.choiceFields().first())
+                                val horizontal = Component.translatable("screen.latticeui.inplace.variant_size",
+                                    Component.translatable("screen.latticeui_compat.curios.variant.horizontal"), 10, 2)
+                                panel.click(panel.choiceFields().single { it.message == horizontal })
                                 assertTrue(panel.key(GLFW_KEY_DOWN)); assertTrue(panel.key(GLFW_KEY_ENTER)); panel.rebuild()
                                 assertEquals("vertical", view().variantId)
                                 assertEquals(ModuleSize(18, 18), view().size)
@@ -141,11 +157,31 @@ class CompatLayoutTest {
                             saveAllowed = true
                             panel.enter(field(variableAxis), if (isJei) "22" else "9")
                             assertEquals(if (isJei) ModuleSize(198, 162) else ModuleSize(18, 72), view().size)
+
+                             val content = requireNotNull(view().contentBounds)
+                            val withTitle = content.copy(top = content.top - 9.0, height = content.height + 9.0)
+                            assertEquals(content, view().displayBounds)
+                            val occupiedWithTitle = HostGuiRect(withTitle.left, withTitle.top, withTitle.width, withTitle.height)
+                            assertFalse(occupiedWithTitle in panel.disclosedAreas(),
+                                "the pinned hover title does not enlarge the footprint sent to JEI")
+                             val hoverTitle = panel.widgets().single { it.message == Component.translatable("screen.latticeui.inplace.title_display") }
+                             assertFalse(hoverTitle in panel.choiceFields())
+                             panel.click(hoverTitle)
+                             assertTrue(panel.choiceItems().isEmpty())
+                             panel.rebuild()
+                            assertEquals(ModuleTitleDisplay.ALWAYS, view().titleDisplay)
+                            assertEquals(content, view().contentBounds)
+                            assertEquals(withTitle, view().displayBounds)
+                            assertTrue(occupiedWithTitle in panel.disclosedAreas(), "JEI receives the committed base-width title occupancy")
+
                             val reopened = store.open(scope, kind)
                             try {
                                 assertEquals(view().size, reopened.moduleViews.single().size)
                                 assertEquals(view().variantId, reopened.moduleViews.single().variantId)
+                                assertEquals(ModuleTitleDisplay.ALWAYS, reopened.moduleViews.single().titleDisplay)
                             } finally { reopened.close() }
+                            assertTrue(panel.key(GLFW_KEY_ESCAPE))
+                            assertEquals(LayoutMode.USE, layout.mode)
                         }
                     } finally { layout.close() }
                 }

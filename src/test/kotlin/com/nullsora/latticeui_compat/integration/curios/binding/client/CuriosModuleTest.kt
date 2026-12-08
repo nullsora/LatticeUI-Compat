@@ -270,6 +270,23 @@ class CuriosModuleTest {
     }
 
     @Test
+    fun `retiring hover geometry makes the old toolbar inert before the next projection`() {
+        val f = Fixture(tracks = 1)
+        f.publish(15, total = 1)
+        f.tick()
+        assertTrue(f.projected.hover?.controls == true)
+
+        f.module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
+        assertFalse(f.click(4, 27), "the toolbar must not remain hittable after the host retires hover")
+        assertTrue(f.requests.isEmpty())
+
+        f.tick()
+        assertTrue(f.click(4, 27))
+        assertEquals(CuriosCommands.SELECT_VIEW.id to SelectCuriosView(15, CuriosViewRequest(cosmetic = true)),
+            f.requests.single())
+    }
+
+    @Test
     fun `crossing a stock window sends one generation scoped wheel request and waits for matching stock`() {
         val f = Fixture()
         f.fitLines = 2
@@ -331,6 +348,63 @@ class CuriosModuleTest {
     }
 
     @Test
+    fun `matching stock and command completion only advance the window once its placement is accepted`() {
+        val f = awaitingEarlierWindow()
+        val last = f.projected
+        f.frozen = true
+        f.publish(19, total = 250)
+        f.module.invalidated(ModuleInvalidation.CONTENT_CHANGED)
+        f.completion?.invoke(null)
+        f.tick()
+        assertEquals(last, f.projected)
+        assertFalse(f.activate(19, 0), "matching stock alone does not publish controls")
+        assertTrue(f.wheel(1))
+        assertEquals(2, f.requests.size, "a blocked receipt neither replays the wheel nor accepts another one")
+
+        f.frozen = false
+        f.fitLines = 1
+        f.tick()
+        assertEquals(((0..3) + (120..123)).map(::key), f.projected.keys)
+        assertTrue(f.activate(19, 120), "the matched row and its controls become usable together")
+    }
+
+    @Test
+    fun `a replacement generation cannot inherit a matching receipt blocked from placement`() {
+        val f = awaitingEarlierWindow()
+        f.completion?.invoke(null)
+        f.frozen = true
+        val last = f.projected
+        f.publish(19, total = 250)
+        f.tick()
+        assertEquals(last, f.projected)
+
+        f.publish(20, total = 250)
+        f.frozen = false
+        f.fitLines = 1
+        f.tick()
+        assertEquals(20L, f.projected.generation)
+        assertEquals(((0..3) + (124..127)).map(::key), f.projected.keys,
+            "the replacement uses the last accepted anchor, not the move scoped to generation 19")
+        assertTrue(f.wheel(1))
+        assertEquals(((0..3) + (120..123)).map(::key), f.projected.keys)
+        assertEquals(2, f.requests.size, "the next actual wheel can move locally after the retired receipt")
+    }
+
+    private fun awaitingEarlierWindow() = Fixture().apply {
+        fitLines = 2
+        publish(17, total = 250)
+        tick()
+        repeat(30) { wheel(-1) }
+        publish(18, total = 250, selected = CuriosViewRequest(tailStart = 124))
+        completion?.invoke(null)
+        tick()
+        assertEquals(((0..3) + (124..131)).map(::key), projected.keys)
+        assertTrue(wheel(1))
+        assertEquals(CuriosCommands.SELECT_VIEW.id to SelectCuriosView(18, CuriosViewRequest()), requests.last())
+        assertEquals(2, requests.size)
+    }
+
+    @Test
     fun `rejection never replays a wheel and invalidation retires pending callbacks`() {
         val f = Fixture()
         f.fitLines = 2
@@ -353,6 +427,55 @@ class CuriosModuleTest {
         assertEquals((0..11).map(::key), f.projected.keys)
         f.module.close()
         assertFalse(f.wheel(-1))
+    }
+
+    @Test
+    fun `title edit refreshes the content strip but cannot open a new overflow window`() {
+        val f = Fixture().apply { expanded = false }
+        f.publish(17, total = 12)
+        f.tick()
+        assertNull(f.projected.hover)
+        val basePositions = f.projected.positions
+        val before = requireNotNull(f.projected.slots.first().control)
+
+        f.beginTitleEdit()
+        f.expanded = true // The strip could now raise a pane in USE, but no pane was pinned.
+        f.publish(17, total = 12) { CuriosCellFlags(true, false, true) }
+        f.tick()
+        assertNull(f.projected.hover)
+        assertEquals(basePositions, f.projected.positions)
+        assertEquals((0..3).map(::key), f.projected.keys)
+        assertNotEquals(before.fallbackColor, requireNotNull(f.projected.slots.first().control).fallbackColor)
+        assertFalse(f.activate(17, 0))
+        assertFalse(f.wheel(-1))
+        assertTrue(f.requests.isEmpty())
+    }
+
+    @Test
+    fun `title edit can retain the pinned overflow without accepting its stock or toolbar input`() {
+        val f = Fixture()
+        f.fitLines = 1
+        f.publish(17, total = 12)
+        f.tick()
+        assertEquals((0..7).map(::key), f.projected.keys)
+        assertTrue(f.wheel(-1))
+        val pinned = f.projected
+        assertEquals(((0..3) + (8..11)).map(::key), pinned.keys)
+
+        f.beginTitleEdit()
+        f.expanded = false // The pointer is on the pinned title, not on the strip.
+        f.fitLines = 2
+        f.publish(17, total = 12) { CuriosCellFlags(true, it != 8, true) }
+        f.tick()
+        assertEquals(pinned.hover, requireNotNull(f.projected.hover), "a pinned pane is offered as-is, not fitted again")
+        assertEquals(pinned.keys, f.projected.keys)
+        assertEquals(pinned.positions, f.projected.positions)
+        assertNotEquals(requireNotNull(pinned.slots[4].control).fallbackColor,
+            requireNotNull(f.projected.slots[4].control).fallbackColor, "the held pane still refreshes its presentation")
+        assertFalse(f.click(28, 45))
+        assertFalse(f.activate(17, 8))
+        assertFalse(f.wheel(1))
+        assertTrue(f.requests.isEmpty())
     }
 
     @Test
@@ -415,6 +538,8 @@ class CuriosModuleTest {
         val module = CuriosModule(this, appearance = { _, _, _ -> slotAppearance },
             hasTexture = { textureLookups += it; it in textures })
         var mode = LayoutMode.USE
+        var keepContentInEdit = false
+        private var titlePinned = false
         var showRenderControls = true
         var stock: ModuleInventorySnapshot? = null
         var vertical = false
@@ -424,6 +549,7 @@ class CuriosModuleTest {
         var expanded = true
         var frozen = false
         var asked: Triple<ModuleInventoryAxis, Int, Boolean>? = null
+        private var offered: ModuleInventoryHoverArea? = null
         lateinit var projected: Published
         val requests = mutableListOf<Pair<String, Any>>()
         var completion: ((CommandRejection?) -> Unit)? = null
@@ -453,6 +579,14 @@ class CuriosModuleTest {
             override fun snapshot() = stock
             override fun hoverArea(axis: ModuleInventoryAxis, lines: Int, controls: Boolean): ModuleInventoryHoverArea? {
                 asked = Triple(axis, lines, controls)
+                offered = fitHover(axis, lines, controls)
+                return offered
+            }
+            private fun fitHover(axis: ModuleInventoryAxis, lines: Int, controls: Boolean): ModuleInventoryHoverArea? {
+                if (mode == LayoutMode.EDIT) {
+                    // Core can reuse the previously accepted pane for the pinned title, but cannot fit a new pane in EDIT.
+                    return pinnedHover(axis)
+                }
                 if (!expanded) return null
                 val fitted = minOf(lines, fitLines)
                 val toolbar = controls && (fitControls || lines == 0)
@@ -465,6 +599,8 @@ class CuriosModuleTest {
             }
             override fun place(generation: Long, slots: List<ModuleSlotPlacement>): Boolean = place(generation, slots, null)
             override fun place(generation: Long, slots: List<ModuleSlotPlacement>, hover: ModuleInventoryHoverArea?): Boolean {
+                if (hover != null && hover != offered) return false
+                offered = null
                 val next = Published(generation, slots, hover)
                 if (generation != stock?.generation || frozen && next != projected) return false
                 projected = next
@@ -472,9 +608,13 @@ class CuriosModuleTest {
             }
         }
         override fun snapshot() = ModuleClientSnapshot(if (vertical) 18 else tracks * 18, if (vertical) tracks * 18 else 18,
-            mode, requireNotNull(settings.snapshot()), 0, ModuleFocus.NONE, 1, if (vertical) "vertical" else "horizontal")
+            mode, requireNotNull(settings.snapshot()), 0, ModuleFocus.NONE, 1, if (vertical) "vertical" else "horizontal",
+            contentVisible = mode == LayoutMode.USE || keepContentInEdit)
         override fun invalidateContent() = true
         override fun openNativePage(open: Runnable) = PageOpenResult.NotOpened
+
+        private fun pinnedHover(axis: ModuleInventoryAxis): ModuleInventoryHoverArea? =
+            if (titlePinned && ::projected.isInitialized) projected.hover?.takeIf { it.axis == axis } else null
 
         fun publish(generation: Long, total: Int, selected: CuriosViewRequest = CuriosViewRequest(), hasCosmetics: Boolean = total > 0,
                     flags: (Int) -> CuriosCellFlags = { CuriosCellFlags(true, true, true) }) {
@@ -484,6 +624,13 @@ class CuriosModuleTest {
             }, CuriosStock(selected, total, hasCosmetics, indices.map(flags)).encode())
         }
         fun tick() = module.tick(snapshot())
+        fun beginTitleEdit() {
+            mode = LayoutMode.EDIT
+            keepContentInEdit = true
+            titlePinned = true
+            offered = null
+            module.invalidated(ModuleInvalidation.MODE_CHANGED)
+        }
         fun click(x: Int, y: Int) =
             module.input(ModuleInput.PointerPressed(x.toDouble(), y.toDouble(), 0, 0)).consumed
         fun activate(generation: Long, index: Int) =

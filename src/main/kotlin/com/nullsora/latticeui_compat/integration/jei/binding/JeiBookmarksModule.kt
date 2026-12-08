@@ -17,8 +17,8 @@ class JeiBookmarksModule private constructor(
     private var nativeHeight = 16
     private var closed = false
     private var page = 0
-    private var openingPage = false
     private var frameSerial = 0L
+    private val nativePage = JeiNativePage(context) { frameSerial }
     private var notice: Component? = Component.translatable("screen.latticeui_compat.jei_bookmarks.waiting")
     private var failedStamp: BookmarkStamp? = null
     private data class Press(val snapshot: BookmarkSnapshot, val source: BookmarkEntry, val state: ModuleClientSnapshot,
@@ -29,9 +29,9 @@ class JeiBookmarksModule private constructor(
 
     override fun tick(state: ModuleClientSnapshot) {
         val live = context.snapshot() ?: return
-        if (closed || live.mode != LayoutMode.USE) { discard(); return }
+        if (closed || !live.contentVisible) { discard(); return }
         val read = bookmarks.read()
-        if (closed || context.snapshot()?.mode != LayoutMode.USE) { discard(); return }
+        if (closed || context.snapshot()?.contentVisible != true) { discard(); return }
         val next = (read as? BookmarkRead.Ready)?.snapshot
         if (read is BookmarkRead.Unavailable) notice = when (val state = read.state) {
             is BookmarkState.Unavailable -> Component.translatable("screen.latticeui_compat.jei_bookmarks.unavailable", state.detail)
@@ -46,7 +46,7 @@ class JeiBookmarksModule private constructor(
         context.invalidateContent()
         if (next == null) return
         val measurementState = context.snapshot() ?: return
-        if (closed || measurementState.mode != LayoutMode.USE) return
+        if (closed || !measurementState.contentVisible) return
         notice = null
         snapshot = next
         val serial = frameSerial
@@ -208,20 +208,13 @@ class JeiBookmarksModule private constructor(
             return ModuleInputReply(consumed = true)
         }
         if (action == BookmarkAction.RECIPES || action == BookmarkAction.USES) {
-            openingPage = true
-            try {
-                context.openNativePage(Runnable {
-                    // The authorized host transition intentionally revokes snapshot(). Keep only
-                    // this synchronous opaque argument; do not try to reacquire host authority.
-                    val callbackSerial = frameSerial
-                    if (bookmarks.isCurrent(current) && !closed && callbackSerial == frameSerial && snapshot === current) {
-                        when (val call = bookmarks.open(current, entry, if (action == BookmarkAction.RECIPES) NativeQueryAction.RECIPES else NativeQueryAction.USES)) {
-                            is EntryCallResult.Failed -> block(current, call.detail)
-                            else -> Unit
-                        }
-                    }
-                })
-            } finally { openingPage = false }
+            val query = if (action == BookmarkAction.RECIPES) NativeQueryAction.RECIPES else NativeQueryAction.USES
+            nativePage.open({ !closed && snapshot === current && bookmarks.isCurrent(current) }) {
+                when (val call = bookmarks.open(current, entry, query)) {
+                    is EntryCallResult.Failed -> block(current, call.detail)
+                    else -> Unit
+                }
+            }
             discard()
             return ModuleInputReply(consumed = true)
         }
@@ -237,10 +230,10 @@ class JeiBookmarksModule private constructor(
         val live = context.snapshot()
         val plan = live?.let(::layout)
         val current = snapshot
-        val observed = !closed && live?.mode == LayoutMode.USE && current != null && stillObserved(current) && context.snapshot() == live
+        val observed = !closed && live?.contentVisible == true && current != null && stillObserved(current) && context.snapshot() == live
         val cells = if (observed) cells(live) else emptyList()
         val message = notice ?: when {
-            live?.mode != LayoutMode.USE -> null
+            live?.contentVisible != true -> null
             !observed -> Component.translatable("screen.latticeui_compat.jei_bookmarks.waiting")
             plan?.capacity == 0 -> Component.translatable("screen.latticeui_compat.jei_bookmarks.no_fit", nativeWidth, nativeHeight)
             current.entries.none { it.visible } -> Component.translatable("screen.latticeui_compat.jei_bookmarks.empty")
@@ -255,16 +248,16 @@ class JeiBookmarksModule private constructor(
         val state = context.snapshot() ?: return
         if (state != surface.state) return
         val serial = ++frameSerial
-        if (state.mode == LayoutMode.EDIT) {
+        if (!state.contentVisible) {
             (surface as? JeiEditPlaceholderSurface)?.editPlaceholder(Component.translatable("screen.latticeui_compat.module.jei_bookmarks"))
             return
         }
         val view = view()
-        if (context.snapshot()?.mode != LayoutMode.USE) return
+        if (context.snapshot() != state) return
         surface.chrome(view)
         val current = snapshot ?: return
         fun currentDrawing() = bookmarks.isCurrent(current) && !closed && serial == frameSerial && context.snapshot() == state &&
-            state.mode == LayoutMode.USE && snapshot === current
+            snapshot === current
         for (cell in view.cells) {
             if (!currentDrawing()) return
             when (val call = surface.entry(current, cell)) {
@@ -274,7 +267,7 @@ class JeiBookmarksModule private constructor(
             }
         }
         if (press?.dragging == true || !currentDrawing()) return
-        val pointer = surface.pointer ?: return
+        val pointer = surface.pointer?.takeIf { state.mode == LayoutMode.USE } ?: return
         val cell = view.cells.firstOrNull { it.contains(pointer.x, pointer.y) } ?: return
         surface.highlight(cell)
         val x = surface.screenMouseX
@@ -316,7 +309,8 @@ class JeiBookmarksModule private constructor(
     }
     override fun invalidated(reason: ModuleInvalidation) {
         pointerCaptureCancelled()
-        if (reason != ModuleInvalidation.GEOMETRY_CHANGED && !(openingPage && reason == ModuleInvalidation.INPUT_CANCELLED)) discard()
+        val visibleModeChange = reason == ModuleInvalidation.MODE_CHANGED && context.snapshot()?.contentVisible == true
+        if (!visibleModeChange && !nativePage.retainsSnapshot(reason)) discard()
         if (reason == ModuleInvalidation.RETIRED) close()
     }
     override fun close() { closed = true; discard() }

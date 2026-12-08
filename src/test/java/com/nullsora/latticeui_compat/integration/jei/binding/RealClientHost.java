@@ -18,13 +18,15 @@ import kotlin.Unit;
 public final class RealClientHost implements AutoCloseable {
     private final ClientModuleHostContent content;
     private UiSurface owner = UiSurface.MODULE;
+    private boolean keepContentInEdit;
 
     public RealClientHost(LayoutSession session, LayoutKind kind, ModuleRegistry definitions,
                           ClientModuleRegistry clients, LayoutStore store) {
         content = new ClientModuleHostContent(session, kind, definitions, clients, store,
             (type, live) -> { throw new AssertionError("Editor/navigation must not acquire inventory commands"); },
             () -> true, () -> true, () -> true, () -> false, (x, y) -> owner,
-            action -> { action.run(); return PageOpenResult.NotOpened.INSTANCE; }, () -> 0, null, () -> false, () -> null);
+            action -> { action.run(); return PageOpenResult.NotOpened.INSTANCE; }, () -> 0, null, () -> false, () -> null,
+            () -> keepContentInEdit);
     }
 
     public void tick(long token) { content.getRuntime().tick(token); }
@@ -40,6 +42,7 @@ public final class RealClientHost implements AutoCloseable {
     public void moduleOwner() { owner = UiSurface.MODULE; }
     public void controlsOwner() { owner = UiSurface.CONTROLS; }
     public void managementOwner() { owner = UiSurface.MANAGEMENT; }
+    public void keepContentInEdit(boolean keep) { keepContentInEdit = keep; }
     public void geometryChanged() { content.geometryChanged(); }
     @Override public void close() {
         try { content.close(); }
