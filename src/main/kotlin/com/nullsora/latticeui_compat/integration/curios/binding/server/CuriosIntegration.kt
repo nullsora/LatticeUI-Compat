@@ -1,5 +1,6 @@
 package com.nullsora.latticeui_compat.integration.curios.binding.server
 
+import com.nullsora.latticeui.api.carried.CarriedLocationProviders
 import com.nullsora.latticeui.api.server.commands.ServerCommands
 import com.nullsora.latticeui.api.server.inventory.ServerModuleSlots
 import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
@@ -17,6 +18,7 @@ object CuriosIntegration {
     @Synchronized
     fun register() {
         if (registered) return
+        CarriedLocationProviders.register(CuriosCarriedLocations)
         ServerModuleSlots.register(ACCESSORIES_ID, CuriosAccessories::slots)
         ServerCommands.register(CuriosCommands.SELECT_VIEW, CuriosAccessories::selectView)
         ServerCommands.register(CuriosCommands.SET_RENDERING, CuriosAccessories::setRendering)

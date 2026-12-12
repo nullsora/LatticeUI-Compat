@@ -6,6 +6,7 @@ import com.nullsora.latticeui.api.server.inventory.ServerModuleSlots.MAX_SLOTS_P
 import com.nullsora.latticeui.gametest.DynamicInventoryTestHost
 import com.nullsora.latticeui.shared.actions.DynamicSlotGroupRef
 import com.nullsora.latticeui.shared.actions.DynamicSlotTarget
+import com.nullsora.latticeui.shared.carried.SourceAddress
 import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosAddress
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCommands
@@ -129,6 +130,9 @@ object CuriosAccessoriesGameTests {
                     val expansion = host.expand(ACCESSORIES_ID)
                     assert(expansion.result is CommandFinal.Completed, "the same adapter expands in either real host")
                     val functional = requireNotNull(expansion.stock).stock.dynamicGroups.single()
+                    assert(functional.slots.map { it.source } == (0..2).map {
+                        SourceAddress(ResourceLocation.parse("latticeui_compat:curios_function"), it, "i:$BAND")
+                    }, "both hosts receive semantic carried positions for functional Curios slots")
                     val targets = functional.slots.map { DynamicSlotTarget(ACCESSORIES_ID, functional.generation, it.key) }
 
                     menu.carried = ItemStack(Items.CARROT, 2)
@@ -164,6 +168,7 @@ object CuriosAccessoriesGameTests {
                         SelectCuriosView(functional.generation, CuriosViewRequest(cosmetic = true)))
                     assert(selection.result is CommandFinal.Completed, "mode is server-authorized")
                     val cosmetic = requireNotNull(selection.stock).stock.dynamicGroups.single()
+                    assert(cosmetic.slots.all { it.source == null }, "cosmetic cells cannot target carried access")
                     val address = DynamicSlotTarget(ACCESSORIES_ID, cosmetic.generation, cosmetic.slots.first().key)
                     host.click(host.capture(address))
                     assert(menu.carried.isEmpty && group.stacks.getStackInSlot(0).isEmpty && group.cosmeticStacks.getStackInSlot(0).count == 2,

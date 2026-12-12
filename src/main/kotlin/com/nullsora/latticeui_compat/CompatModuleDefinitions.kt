@@ -11,10 +11,24 @@ import com.nullsora.latticeui.api.StringSetting
 import com.nullsora.latticeui.api.LayoutKind
 import com.nullsora.latticeui.api.ModuleGridSize
 import com.nullsora.latticeui.api.ModuleTitleDisplay
+import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_MODULE_ID
+import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_VIEWPORT
 import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
 
 /** Common display declarations contain no optional-target or Minecraft client types. */
 object CompatModuleDefinitions {
+    val carriedBackpack = ModuleDefinition(
+        id = BACKPACK_MODULE_ID,
+        titleTranslationKey = "screen.latticeui_compat.module.carried_backpack",
+        contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
+        instances = InstancePolicy.MULTIPLE,
+        variants = listOf(DisplayVariant(BACKPACK_VIEWPORT, "screen.latticeui_compat.backpack.variant.scrolling",
+            FootprintSpec.Resizable(ModuleGridSize(13, 6), ModuleGridSize(33, 20),
+                ModuleGridSize(2, 2), ModuleGridSize(23, 10)))),
+        supportsHoverTitle = true,
+        carried = true,
+    )
+
     val jeiQuery = StringSetting("query", "", 1024, SettingSharing.SHARED_DISPLAY)
 
     val jeiBrowser = ModuleDefinition(

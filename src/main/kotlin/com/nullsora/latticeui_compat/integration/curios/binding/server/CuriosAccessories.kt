@@ -32,8 +32,11 @@ internal object CuriosAccessories {
     fun slots(context: ServerModuleSlotContext): ServerModuleSlotGroup? {
         val view = current(context.player, context.accessId) ?: return null
         return ServerModuleSlotGroup(view.structure, view.cells.map { cell ->
+            val source = cell.address.takeIf { !it.cosmetic && cell.flags.active }?.let {
+                CuriosCarriedLocations.address(it.identifier, it.index)
+            }
             ServerModuleSlot(cell.address.key, cell.slot(context.player, context::isCurrent),
-                ModuleSlotIdentity(cell.backing, cell.address.index))
+                ModuleSlotIdentity(cell.backing, cell.address.index), source)
         }, view.display.encode())
     }
 

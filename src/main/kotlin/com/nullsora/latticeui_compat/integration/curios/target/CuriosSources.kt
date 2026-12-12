@@ -4,8 +4,11 @@ import com.mojang.logging.LogUtils
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosAddress
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler
+import top.theillusivec4.curios.common.inventory.CurioSlot
 import top.theillusivec4.curios.common.inventory.DynamicStackHandler
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -21,6 +24,7 @@ internal object CuriosSources {
         player: ServerPlayer,
         val position: Position,
         backing: IDynamicStackHandler,
+        actives: List<Boolean>,
         val active: Boolean,
         stack: ItemStack,
         internal val revision: Long,
@@ -28,6 +32,7 @@ internal object CuriosSources {
     ) {
         internal val owner = WeakReference(player)
         internal val backing = WeakReference(backing)
+        internal val actives = WeakReference(actives)
         private val contents = stack.copy()
         val stack: ItemStack get() = contents.copy()
     }
@@ -51,7 +56,7 @@ internal object CuriosSources {
             val stacks = observed.function
             val active = observed.actives
             (0 until minOf(stacks.slots, active.size)).map { index ->
-                source(player, Position(id, index), stacks, active[index])
+                source(player, Position(id, index), stacks, active)
             }
         }
     }
@@ -59,17 +64,48 @@ internal object CuriosSources {
     fun resolve(player: ServerPlayer, position: Position): Source? {
         check(player.server.isSameThread)
         if (!player.isAlive || player.isRemoved || player.hasDisconnected()) return null
-        val inventory = CuriosObservation.groups(player) ?: return null
-        val observed = inventory[position.identifier]?.let(CuriosObservation::read) ?: return null
-        val stacks = observed.function
-        val active = observed.actives
-        val index = position.index
-        if (index !in 0 until stacks.slots || index !in active.indices) return null
-        return source(player, position, stacks, active[index])
+        return observePosition(player, position)
     }
 
-    private fun source(player: ServerPlayer, position: Position, backing: IDynamicStackHandler, active: Boolean) =
-        Source(player, position, backing, active, backing.getStackInSlot(position.index),
+    /** A frozen restore guard still observes the original cell after native death or logout. */
+    fun observePosition(player: ServerPlayer, position: Position): Source? {
+        check(player.server.isSameThread)
+        val observed = functionalGroup(player, position) ?: return null
+        return source(player, position, observed.function, observed.actives)
+    }
+
+    private fun functionalGroup(player: Player, position: Position): CuriosObservation.Group? =
+        CuriosObservation.groups(player)?.get(position.identifier)?.let(CuriosObservation::read)?.takeIf {
+            position.index in 0 until it.function.slots && position.index in it.actives.indices
+        }
+
+    fun activePositions(player: Player): Iterable<Position> =
+        CuriosObservation.groups(player).orEmpty().flatMap { (identifier, group) ->
+            val observed = CuriosObservation.read(group) ?: return@flatMap emptyList()
+            (0 until minOf(observed.function.slots, observed.actives.size))
+                .filter { observed.actives[it] }.map { Position(identifier, it) }
+        }
+
+    fun identifiers(player: Player): Set<String> = CuriosObservation.groups(player).orEmpty().keys
+
+    /** Borrow the current native reference only for the host's source check. */
+    fun carriedStack(player: Player, position: Position): ItemStack? {
+        if (player is ServerPlayer && !player.server.isSameThread) return null
+        val observed = functionalGroup(player, position) ?: return null
+        if (!observed.actives[position.index]) return null
+        return observed.function.getStackInSlot(position.index)
+    }
+
+    fun positionOf(player: Player, slot: Slot): Position? {
+        val native = slot as? CurioSlot ?: return null
+        if (native.isCosmetic) return null
+        val position = Position(native.identifier, native.slotIndex)
+        val observed = functionalGroup(player, position) ?: return null
+        return position.takeIf { observed.actives[it.index] && observed.function === native.itemHandler }
+    }
+
+    private fun source(player: ServerPlayer, position: Position, backing: IDynamicStackHandler, actives: List<Boolean>) =
+        Source(player, position, backing, actives, actives[position.index], backing.getStackInSlot(position.index),
             structure(player), contentsRevision(backing, position.index))
 
     /**
@@ -82,8 +118,9 @@ internal object CuriosSources {
         if (!CuriosSourceHooks.available() || notifying.get() == true) return null
         val owner = source.owner.get() ?: return null
         if (source.backing.get()?.javaClass != DynamicStackHandler::class.java) return null
-        val current = resolve(owner, source.position) ?: return null
+        val current = observePosition(owner, source.position) ?: return null
         if (current.revision != source.revision || current.backing.get() !== source.backing.get() ||
+            current.actives.get() !== source.actives.get() ||
             current.contentsRevision != source.contentsRevision || current.active != source.active ||
             !ItemStack.matches(current.stack, source.stack)) return null
         val watch = Watch(source, before)
@@ -140,6 +177,13 @@ internal object CuriosSources {
         if (entity !is ServerPlayer || !entity.server.isSameThread) return
         synchronized(this) { structures[entity] = structure(entity) + 1 }
         notifyBefore { it.owner.get() === entity }
+    }
+
+    /** 9.5.1 exposes its live active-state list. Even a same-tick false/true
+     * transition must not reauthorize an already open view. */
+    @JvmStatic
+    fun beforeDeactivate(activeStates: Any, index: Int) {
+        notifyBefore { it.active && it.actives.get() === activeStates && it.position.index == index }
     }
 
     fun forget(player: ServerPlayer) {

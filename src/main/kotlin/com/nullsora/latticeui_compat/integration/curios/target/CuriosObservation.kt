@@ -13,6 +13,13 @@ import top.theillusivec4.curios.common.inventory.DynamicStackHandler
 /** Borrows existing, settled 9.5.1 data. Neither a source query nor a host stock
  * observation is allowed to cause Curios to resize, deserialize, or return items. */
 internal object CuriosObservation {
+    fun attachmentReloadPending(player: Player): Boolean =
+        (player.getExistingDataOrNull(CuriosRegistry.INVENTORY) as? CuriosAttachmentObservation)
+            ?.`latticeui$isReloadPending`() == true
+
+    fun groupUpdatePending(player: Player, identifier: String): Boolean =
+        (groups(player)?.get(identifier) as? CuriosStacksObservation)?.`latticeui$isUpdatePending`() == true
+
     fun attachment(player: Player): CurioInventory? {
         val inventory = player.getExistingDataOrNull(CuriosRegistry.INVENTORY) ?: return null
         val observation = inventory as? CuriosAttachmentObservation ?: return null

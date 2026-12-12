@@ -9,9 +9,13 @@ public final class CuriosSourceHooks {
     public static final int RESIZE = 2;
     public static final int REPLACEMENT = 4;
     public static final int EXTRACTION = 8;
+    public static final int ACTIVE = 16;
     private static volatile int applied;
 
     public static synchronized void applied(int hooks) { applied |= hooks; }
-    public static boolean available() { return (applied & (MUTATIONS | RESIZE | REPLACEMENT)) == (MUTATIONS | RESIZE | REPLACEMENT); }
+    public static boolean available() {
+        int required = MUTATIONS | RESIZE | REPLACEMENT | ACTIVE;
+        return (applied & required) == required;
+    }
     public static boolean extractionAvailable() { return (applied & EXTRACTION) != 0; }
 }

@@ -13,14 +13,32 @@ internal data class CuriosAddress(val identifier: String, val index: Int, val co
     val key: String
         get() {
             val prefix = "${if (cosmetic) 'c' else 'f'}:$index:"
-            val literal = "i:$identifier"
-            if (literal.length + prefix.length <= 128 && LITERAL.matches(identifier)) return prefix + literal
-            val hash = MessageDigest.getInstance("SHA-256").digest(identifier.toByteArray(Charsets.UTF_8))
-            return prefix + "h:" + HexFormat.of().formatHex(hash)
+            return prefix + identifierKey(identifier, 128 - prefix.length)
         }
 
     companion object {
         private val LITERAL = Regex("[A-Za-z0-9_.:/-]+")
+        private val HASH = Regex("[a-f0-9]{64}")
+
+        fun identifierKey(identifier: String, maximum: Int): String {
+            val literal = "i:$identifier"
+            if (literal.length <= maximum && LITERAL.matches(identifier)) return literal
+            val hash = MessageDigest.getInstance("SHA-256").digest(identifier.toByteArray(Charsets.UTF_8))
+            return "h:" + HexFormat.of().formatHex(hash)
+        }
+
+        fun isIdentifierKey(key: String): Boolean = when {
+            key.startsWith("i:") -> LITERAL.matches(key.substring(2))
+            key.startsWith("h:") -> HASH.matches(key.substring(2))
+            else -> false
+        }
+
+        fun identifierFromKey(key: String, maximum: Int, identifiers: () -> Iterable<String>): String? = when {
+            key.startsWith("i:") && isIdentifierKey(key) && key.length <= maximum -> key.substring(2)
+            key.startsWith("h:") && isIdentifierKey(key) ->
+                identifiers().singleOrNull { identifierKey(it, maximum) == key }
+            else -> null
+        }
 
         fun fromKey(key: String, nativeIdentifiers: () -> Iterable<String>): CuriosAddress? {
             val parts = key.split(':', limit = 4)

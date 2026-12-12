@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.nullsora.latticeui_compat.integration.backpack.target.mixin",
+  "plugin": "com.nullsora.latticeui_compat.integration.backpack.target.mixin.BackpackMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": []
+}

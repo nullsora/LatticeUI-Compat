@@ -19,7 +19,10 @@ internal class CompatGameTestPlayers(private val helper: GameTestHelper) : AutoC
 
     fun create(): ServerPlayer {
         val id = UUID.randomUUID()
-        val profile = GameProfile(id, "compat-${id.toString().take(8)}")
+        return create(GameProfile(id, "compat-${id.toString().take(8)}"))
+    }
+
+    fun create(profile: GameProfile): ServerPlayer {
         val cookie = CommonListenerCookie.createInitial(profile, false)
         val player = ServerPlayer(helper.level.server, helper.level, profile, cookie.clientInformation())
         players += player

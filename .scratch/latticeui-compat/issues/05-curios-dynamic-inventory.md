@@ -4,6 +4,8 @@
 
 Blocked by: 01 — 模板接收、工程接线与发行版本预检。
 Status: ready-for-agent
+Completion: completed
+Completed: 2026-12-13
 
 依据：[规格](../spec.md)。覆盖原 04 与 05 的全部范围，联动本体 20／21，测试 L1／C1／M1。
 
@@ -66,3 +68,7 @@ Status: ready-for-agent
 - 复审阻塞已修复：常驻与展开槽底一次绘制，避免小数坐标接缝；公共叠加层先撤销圆点按下再分派滚轮。缺少上游图集时保留简易圆点与外观槽标记。特别长的资源包自定义关闭提示换行留作后续。
 - 修复客户端启动时 KotlinForForge 注册关闭提示工厂的异常，测试走实际事件总线注册。最终本体 JUnit 690 通过、4 跳过，GameTest 174/174；附属 JUnit 121/121，GameTest 12/12。两仓 `fullCheck` 通过，日志：`D:/Temp/latticeui-hover-perimeter-core-full.log`、`D:/Temp/latticeui-hover-perimeter-compat-full.log`。
 - 本次验收关闭悬浮展示改版；本票仍受上述 Curios 9.5.1 运行期缩减丢外观物品阻塞。
+
+### 2026-12-13：用户确认按上游限制结案
+
+依据上述真实槽位与悬浮交互验收、专服回归和用户决定，05 结案，解除后续任务对 05 的依赖。Curios 9.5.1 在装备 modifier 使槽位缩减时可能丢失被移除的外观槽物品，仍是已复现的上游问题。用户同意将此项从结案条件中排除；保留复现用例，不从快照补物。升级 Curios 时复验该路径。

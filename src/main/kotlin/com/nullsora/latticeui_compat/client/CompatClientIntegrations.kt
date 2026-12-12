@@ -7,6 +7,8 @@ import com.nullsora.latticeui.api.ModuleDefinition
 import com.nullsora.latticeui.api.client.ClientModuleRegistrationResult
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import com.nullsora.latticeui_compat.LatticeUICompat
+import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions
+import com.nullsora.latticeui_compat.integration.backpack.binding.client.BackpackClientIntegration
 import com.nullsora.latticeui_compat.integration.curios.binding.client.CuriosClientIntegration
 import com.nullsora.latticeui_compat.integration.jei.binding.JeiBrowserIntegration
 import com.nullsora.latticeui_compat.integration.jei.binding.JeiBookmarksIntegration
@@ -38,6 +40,11 @@ object CompatClientIntegrations {
             if (ModuleRegistries.find(CompatModuleDefinitions.curiosAccessories.id)?.definition === CompatModuleDefinitions.curiosAccessories) {
                 checkFactory("Curios", CuriosClientIntegration.registerClient())
             } else logger.warn("Curios client factory was not registered because its common definition is absent")
+        }
+        if (ModList.get().isLoaded(BackpackVersions.SB_MOD)) isolated("Sophisticated Backpacks") {
+            if (ModuleRegistries.find(CompatModuleDefinitions.carriedBackpack.id)?.definition === CompatModuleDefinitions.carriedBackpack) {
+                BackpackClientIntegration.register()
+            }
         }
     }
 

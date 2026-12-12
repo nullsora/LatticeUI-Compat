@@ -22,6 +22,9 @@ Optional integrations for LatticeUI's modular inventory interface.
 [[mixins]]
 config="${mod_id}.mixins.json"
 
+[[mixins]]
+config="${mod_id}.backpack.mixins.json"
+
 #[[accessTransformers]]
 #file="META-INF/accesstransformer.cfg"
 

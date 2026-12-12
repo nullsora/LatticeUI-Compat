@@ -1,6 +1,6 @@
 # LatticeUI Compat
 
-LatticeUI 的独立兼容附属，mod ID 为 `latticeui_compat`，双端安装。当前已交付 JEI 独立查询与多实例浏览、Curios 显示与控制；**Curios 完整真实 Slot 生命周期、精妙背包和超越维度集成尚未完成**。交付范围与验收边界见[统一记录](../docs/verification/issue-20.md)。
+LatticeUI 的独立兼容附属，mod ID 为 `latticeui_compat`，双端安装。已接入 JEI、Curios 和精妙背包；超越维度尚未接入。各集成的验证与结案状态见[本地票据](.scratch/latticeui-compat/issues/)。
 
 ## JEI 侧栏与书签
 
@@ -9,6 +9,16 @@ LatticeUI 的独立兼容附属，mod ID 为 `latticeui_compat`，双端安装�
 两种布局各可添加一个独立的 **JEI 书签**模块，与原生界面共用材料和配方书签。悬停条目使用自己配置的 JEI 书签键：材料浏览可增删，书签模块可移除已有条目；书签模块内可以拖动重排，拖动时可滚轮翻页。配方、用途仍使用 JEI 原生页面。没有安装 JEI 时，浏览和书签模块都不注册。
 
 内部书签与显隐适配限定开发候选 **JEI 19.69.0.456**，不适用时保留 JEI 原行为。实际专服、自动化以及待用户确认的客户端项目见[附属13验证记录](../docs/verification/jei-host-visibility-bookmarks-20261117.md)。
+
+## 精妙背包
+
+在 LatticeUI 背包或公共叠加层中，悬停可用的随身背包并按随身容器键（默认 `V`）打开。箱子界面没有显示副手、胸槽或 Curios 功能槽时，可在空白处按 `V`，从列表选择来源。
+
+右键单击模块标题栏，在就地编辑面板中调整宽度（13～33 个布局网格，步长 2），每档增减一列。普通库存按可用宽度换行，滚轮上下浏览；把一个背包的标签拖到另一个背包的标签栏即可组页。
+
+左侧升级栏支持安装、拆卸、替换及可用升级的启停。点顶部箭头收起升级栏能显示更多库存，不会停用升级。右上角的排序和背包图标分别执行原生排序、打开原生界面。持物时，背包槽上的黄色 `+` 表示有空间，绿色 `+` 表示还有同类物品或记忆槽匹配。
+
+固定适配版本为 **精妙背包 1.21.1-3.26.13.2214**、**精妙核心 1.21.1-1.5.16.2422**。随身来源和验证边界见 [06 库存](.scratch/latticeui-compat/issues/06-backpack-inventory.md)、[07 升级](.scratch/latticeui-compat/issues/07-backpack-upgrade-management.md)、[14 滚动与标签](.scratch/latticeui-compat/issues/14-backpack-scrollable-tabs.md)。
 
 ## 开发环境
 

@@ -49,7 +49,7 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         var mixins = new ArrayList<String>();
         if (selected) mixins.addAll(JeiVisibilityContract.MIXINS);
         if (curiosSelected) mixins.addAll(List.of("CuriosSourceHandlerMixin", "CuriosSourceShrinkMixin", "CuriosSourceReplaceMixin",
-            "CuriosStacksObservation", "CuriosAttachmentObservation"));
+            "CuriosStacksObservation", "CuriosAttachmentObservation", "CuriosActiveStatesMixin"));
         return mixins;
     }
     private static boolean curiosMixin(String name) { return name.startsWith("com.nullsora.latticeui_compat.mixin.Curios"); }
@@ -63,6 +63,8 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
     @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {
         if (!curiosMixin(mixin)) {
             JeiVisibilityWeave.check(node);
+        } else if (mixin.endsWith("CuriosActiveStatesMixin") && calls(node, "set", "$beforeDeactivate") == 1) {
+            CuriosSourceHooks.applied(CuriosSourceHooks.ACTIVE);
         } else if (mixin.endsWith("CuriosSourceHandlerMixin") &&
             calls(node, "setStackInSlot", "$beforeSet") == 1 && calls(node, "insertItem", "$beforeInsert") == 2 &&
             calls(node, "extractItem", "$beforeExtract") == 2 && calls(node, "setSize", "$beforeSizeReset") == 1) {
