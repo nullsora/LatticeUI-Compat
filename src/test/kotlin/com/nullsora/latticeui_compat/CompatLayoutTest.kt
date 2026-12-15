@@ -2,6 +2,7 @@ package com.nullsora.latticeui_compat
 import com.nullsora.latticeui.client.extensions.settings.settingsPort
 import com.nullsora.latticeui.client.session.importLayout
 import com.nullsora.latticeui.client.session.scope.LayoutEnvironment
+import com.nullsora.latticeui_compat.integration.bd.client.BdPreferences
 
 import com.nullsora.latticeui.api.ModuleRegistry
 import com.nullsora.latticeui.api.FootprintSpec
@@ -261,6 +262,52 @@ class CompatLayoutTest {
             assertEquals(listOf("pages_top", "pages_bottom"), type.variantsFor(kind).map { it.stableId })
             assertEquals("pages_top", type.defaultVariantFor(kind).stableId)
         }
+    }
+
+    @Test
+    fun `BD view choices survive local reopen but imported layouts require fresh selections`() {
+        val storage = CompatModuleDefinitions.bdStorage
+        val craft = CompatModuleDefinitions.bdCrafting
+        val choice = CompatModuleDefinitions.bdNetwork
+        val registry = ModuleRegistry.Builder(includeBuiltIns = false).apply {
+            register(storage)
+            register(craft)
+        }.freeze()
+        val root = directory.resolve("layouts")
+        val player = BdPreferences(java.util.UUID.randomUUID())
+        val otherPlayer = BdPreferences(java.util.UUID.randomUUID())
+        val store = LayoutStore(root, registry = registry)
+        val scope = LayoutEnvironment.singleplayer(directory.resolve("world"))
+        val layout = store.open(scope, LayoutKind.BACKPACK)
+        layout.resize(1400, 900)
+        layout.setMode(LayoutMode.EDIT)
+        val settings = listOf(storage, storage, craft).map { definition ->
+            requireNotNull(layout.addModule(requireNotNull(registry.find(definition.id)))).instanceId
+        }.zip(listOf("713852", "980245|latticeui_compat:curios_function|1|i:back", "917524")).toMap()
+        assertEquals(null, layout.addModule(requireNotNull(registry.find(craft.id))))
+        for ((id, value) in settings) {
+            val port = requireNotNull(store.settingsPort(layout, id))
+            val first = player.remember("", value)
+            assertEquals("", otherPlayer.read(first))
+            val local = otherPlayer.remember(first, "409033")
+            assertTrue(port.submit(0, 1, mapOf(choice.id to local)) is SettingsCommitResult.Applied)
+        }
+        val exported = store.exportLayout(layout) as LayoutTransferResult.Exported
+        val json = Files.readString(exported.path)
+        assertFalse(json.contains("curios_function") || json.contains("409033") ||
+            settings.values.any { json.contains(it.substringBefore('|')) })
+        layout.close()
+        val reopened = LayoutStore(root, registry = registry).open(scope, LayoutKind.BACKPACK)
+        assertEquals(settings, reopened.moduleViews.associate { it.instanceId to player.read(it.settings[choice]) })
+        assertTrue(reopened.moduleViews.all { otherPlayer.read(it.settings[choice]) == "409033" })
+        reopened.close()
+        val other = store.open(LayoutEnvironment.singleplayer(directory.resolve("other-world")), LayoutKind.BACKPACK)
+        other.resize(1400, 900)
+        other.setMode(LayoutMode.EDIT)
+        assertTrue(store.importLayout(other, exported.path.fileName.toString()) is LayoutTransferResult.Imported)
+        assertEquals(3, other.moduleViews.size)
+        assertTrue(other.moduleViews.all { it.settings[choice].isEmpty() })
+        other.close()
     }
 
     @Test

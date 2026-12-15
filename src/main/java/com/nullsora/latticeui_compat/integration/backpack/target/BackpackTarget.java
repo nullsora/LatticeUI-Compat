@@ -300,6 +300,7 @@ public final class BackpackTarget {
         }
 
         public List<Slot> inventory() { return inventory; }
+        public boolean suppliesMaterials(int slot) { return !handler.isInfinite(slot); }
         public List<Upgrade> upgrades() { return upgrades; }
         public List<Slot> upgradeSlots() { return upgradeSlots; }
         public int rows() { return structure.rows(); }

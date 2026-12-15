@@ -8,7 +8,6 @@ import com.nullsora.latticeui.api.client.ModulePointer
 import com.nullsora.latticeui.api.client.ModuleRenderFrame
 import com.nullsora.latticeui.api.client.ModuleTooltip
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.network.chat.Component
 
 /** Borrowed drawing seam. The production surface wraps one core frame, never a stored GUI. */
@@ -34,19 +33,21 @@ internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, pri
     override val pointer get() = if (frame.hovered) ModulePointer(frame.mouseX, frame.mouseY) else null
     override val screenMouseX get() = frame.screenMouseX.toInt()
     override val screenMouseY get() = frame.screenMouseY.toInt()
-    override fun editPlaceholder(title: Component) = frame.drawJeiEditPlaceholder(title)
+    override fun editPlaceholder(title: Component) = frame.drawJeiEditPlaceholder(title, JeiPanel.BROWSER)
 
     override fun chrome(view: JeiBrowserView) {
         val gui = frame.gui
         val font = Minecraft.getInstance().font
-        gui.drawJeiPanelBackground(state.width, state.height)
         val plan = view.layout
+        JeiPanel.BROWSER.draw(frame, plan?.catalogue)
+        if (plan != null) {
+            frame.drawJeiNavigation(plan.previous, plan.next, plan.counter, view.page, view.pages, view.navigationPressed, view.unsaved)
+        }
         val search = plan?.search
         val textX = (search?.x ?: 4) + 2
         val textY = (search?.y ?: 4) + 4
         if (search != null && search.width > 2 && search.height > 2) {
-            gui.fill(search.x, search.y, search.right, search.bottom, if (view.textFocused) 0xFF738B9F.toInt() else 0xFF4C5860.toInt())
-            gui.fill(search.x + 1, search.y + 1, search.right - 1, search.bottom - 1, 0xFF101418.toInt())
+            gui.drawJeiSearch(search, view.textFocused)
         }
         var end = view.textStart
         while (end < view.query.length) {
@@ -59,34 +60,16 @@ internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, pri
         val b = maxOf(view.caret, view.anchor).coerceIn(start, end)
         if (search != null && search.width > 5) {
             if (a != b) gui.fill(textX + font.width(view.query.substring(start, a)), search.y + 2, textX + font.width(view.query.substring(start, b)), search.bottom - 2, 0xFF365B85.toInt())
-            gui.drawString(font, view.query.substring(start, end), textX, textY, 0xFFE5EDF5.toInt(), false)
+            gui.drawString(font, view.query.substring(start, end), textX, textY, if (view.noResults) 0xFFFF0000.toInt() else -1, false)
             if (view.textFocused) {
                 val caret = textX + font.width(view.query.substring(start, view.caret.coerceIn(start, end)))
-                gui.fill(caret, search.y + 2, caret + 1, search.bottom - 2, 0xFFE5EDF5.toInt())
+                gui.fill(caret, search.y + 2, caret + 1, search.bottom - 2, -1)
             }
         }
-        val pages = "${view.page + 1}/${view.pages}${if (view.unsaved) "*" else ""}"
-        plan?.counter?.takeIf { it.width >= font.width(pages) && it.height >= font.lineHeight }?.let {
-            gui.drawString(font, pages, it.x + (it.width - font.width(pages)) / 2, it.y + 4, 0xFFCBD4DB.toInt(), false)
-        }
-        fun button(area: JeiBrowserRect?, direction: Int, enabled: Boolean, label: String) {
-            if (area == null || area.width == 0) return
-            gui.fill(area.x, area.y, area.right, area.bottom,
-                if (view.navigationPressed == direction && enabled) 0xFF738B9F.toInt() else 0xFF38434B.toInt())
-            gui.drawString(font, label, area.x + (area.width - font.width(label)) / 2, area.y + 4,
-                if (enabled) 0xFFE5EDF5.toInt() else 0xFF737B82.toInt(), false)
-        }
-        button(plan?.previous, -1, state.mode == com.nullsora.latticeui.layout.LayoutMode.USE && view.page > 0, "<")
-        button(plan?.next, 1, state.mode == com.nullsora.latticeui.layout.LayoutMode.USE && view.page < view.pages - 1, ">")
         val message = view.saveError ?: view.notice
         if (message != null) {
             val area = plan?.catalogue ?: JeiBrowserRect(4, 4, (state.width - 8).coerceAtLeast(0), (state.height - 8).coerceAtLeast(0))
-            var y = area.y
-            for (line in font.split(Component.literal(message), area.width.coerceAtLeast(1))) {
-                if (y + font.lineHeight > area.bottom) break
-                gui.drawString(font, line, area.x, y, if (view.saveError != null) 0xFFFF9E80.toInt() else 0xFFCBD4DB.toInt())
-                y += font.lineHeight
-            }
+            gui.drawJeiNotice(area, Component.literal(message), if (view.saveError != null) 0xFFFF9E80.toInt() else -1)
         }
     }
 
@@ -107,11 +90,6 @@ internal class NativeJeiBrowserSurface(private val frame: ModuleRenderFrame, pri
     override fun tooltip(draw: (JeiBrowserTooltipSurface) -> Unit): Boolean = frame.tooltip(ModuleTooltip { gui ->
         draw(JeiBrowserTooltipSurface { result, index, x, y -> queries.tooltip(result, index, gui, x, y) })
     })
-}
-
-/** Shared tint inside the tiled module skin; its outer edge remains owned by the host. */
-internal fun GuiGraphics.drawJeiPanelBackground(width: Int, height: Int) {
-    fill(0, 0, width, height, 0xE0202429.toInt())
 }
 
 /** Neither the edit placeholder nor its drawing seam has access to JEI content. */
@@ -135,16 +113,16 @@ internal fun jeiEditLabelLayout(width: Int, height: Int, lineHeight: Int, hintWi
     return JeiEditLabelLayout(textWidth, titleY, if (showHint) titleY + lineHeight + gap else null)
 }
 
-internal fun ModuleRenderFrame.drawJeiEditPlaceholder(title: Component) {
+internal fun ModuleRenderFrame.drawJeiEditPlaceholder(title: Component, panel: JeiPanel) {
     val gui = gui
     val (width, height) = state
-    gui.drawJeiPanelBackground(width, height)
+    panel.draw(this)
     val font = Minecraft.getInstance().font
     val hint = Component.translatable(JEI_EDIT_HINT)
     val hintWidth = font.width(hint)
     val labels = jeiEditLabelLayout(width, height, font.lineHeight, hintWidth) ?: return
     val titleText = font.plainSubstrByWidth(title.string, labels.textWidth)
     if (titleText.isEmpty()) return
-    gui.drawString(font, titleText, (width - font.width(titleText)) / 2, labels.titleY, 0xFFE5EDF5.toInt(), false)
-    labels.hintY?.let { gui.drawString(font, hint, (width - hintWidth) / 2, it, 0xFFA9B3BC.toInt(), false) }
+    gui.drawString(font, titleText, (width - font.width(titleText)) / 2, labels.titleY, 0xFF202020.toInt(), false)
+    labels.hintY?.let { gui.drawString(font, hint, (width - hintWidth) / 2, it, 0xFF484848.toInt(), false) }
 }

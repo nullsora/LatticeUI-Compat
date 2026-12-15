@@ -215,6 +215,8 @@ dependencies {
     // Typed UI fixtures use the same fixed target jar, not a fabricated ingredient implementation.
     // Test dependencies are not exported or bundled in the mod publication.
     testImplementation("mezz.jei:jei-1.21.1-neoforge:${jei_version}") { transitive = false }
+    testImplementation("com.wintercogs.beyonddimensions:beyonddimensions-1.21.1-neoforge:${beyonddimensions_version}") { transitive = false }
+    testImplementation "dev.compixel:compixel-neoforge-1.21.1:${compixel_version}"
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

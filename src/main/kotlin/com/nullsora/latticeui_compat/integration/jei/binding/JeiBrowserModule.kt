@@ -169,8 +169,9 @@ class JeiBrowserModule private constructor(
         val state = context.snapshot()
         if (state != null) clampPage(state)
         val ready = result as? QueryResult.Ready
-        val cells = if (!closed && state != null && state.contentVisible && ready != null && contentError == null &&
-            lastQueryTick == state.clientTick && queries.isCurrent(ready)) cells(ready, state) else emptyList()
+        val currentResult = !closed && state != null && state.contentVisible && ready != null && contentError == null &&
+            lastQueryTick == state.clientTick && queries.isCurrent(ready)
+        val cells = if (currentResult) cells(ready, state) else emptyList()
         val layout = state?.let(::layout)
         val available = ((layout?.search?.width ?: 0) - 5).coerceAtLeast(0)
         if (textStart > caret) textStart = caret
@@ -185,7 +186,8 @@ class JeiBrowserModule private constructor(
             null -> "Waiting for current query tick"
         }
         return JeiBrowserView(draft, caret, anchor, textFocused, saveError, notice, page, state?.let(::pageCount) ?: 1, cells, textStart,
-            draft != committed?.settings?.get(CompatModuleDefinitions.jeiQuery) || saveError != null, layout, navigationPress?.direction)
+            draft != committed?.settings?.get(CompatModuleDefinitions.jeiQuery) || saveError != null, layout, navigationPress?.direction,
+            noResults = currentResult && ready.entries.isEmpty())
     }
 
     override fun input(event: ModuleInput): ModuleInputReply {

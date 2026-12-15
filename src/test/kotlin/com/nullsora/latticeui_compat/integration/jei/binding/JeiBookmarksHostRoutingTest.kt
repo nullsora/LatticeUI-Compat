@@ -216,7 +216,11 @@ class JeiBookmarksHostRoutingTest {
                 h.tick()
                 assertEquals(2, h.module.view().pages)
                 val next = requireNotNull(h.module.view().layout).next
-                h.press(next.x + 8.0, next.y + 8.0); h.tick(); h.tick(); h.release(next.x + 8.0, next.y + 8.0)
+                h.press(next.x + 8.0, next.y + 8.0); h.tick(); h.tick()
+                assertEquals(1, h.module.view().navigationPressed)
+                assertEquals(0, h.module.view().page)
+                h.release(next.x + 8.0, next.y + 8.0)
+                assertNull(h.module.view().navigationPressed)
                 assertEquals(1, h.module.view().page)
                 val current = h.module.view().cells.first()
                 h.key(66, current.x + 2.0, current.y + 2.0)

@@ -2,6 +2,12 @@ package com.nullsora.latticeui_compat.gametest
 
 import com.nullsora.latticeui.api.carried.CarriedLocationProviders
 import com.nullsora.latticeui.api.commands.CommandFinal
+import com.nullsora.latticeui.api.commands.recipe.RecipeFillAmount
+import com.nullsora.latticeui.api.commands.recipe.RecipeFillCommands
+import com.nullsora.latticeui.api.commands.recipe.RecipeFillQuery
+import com.nullsora.latticeui.api.commands.recipe.RecipeFillRequest
+import com.nullsora.latticeui.api.commands.recipe.RecipeFillScope
+import com.nullsora.latticeui.api.commands.recipe.RecipeFillStatus
 import com.nullsora.latticeui.gametest.DynamicInventoryTestHost
 import com.nullsora.latticeui.shared.carried.CarriedAccessModel
 import com.nullsora.latticeui.shared.carried.CarriedExtensionStock
@@ -20,6 +26,7 @@ import net.minecraft.gametest.framework.GameTest
 import net.minecraft.gametest.framework.GameTestAssertException
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.SimpleContainer
 import net.minecraft.world.SimpleMenuProvider
@@ -56,6 +63,11 @@ object SophisticatedBackpackGameTests {
     }
 
     private fun main(index: Int) = SourceAddress(CarriedLocationProviders.PLAYER_MAIN, index)
+
+    private fun <T> DynamicInventoryTestHost.Result<T>.completed() = when (val final = result) {
+        is CommandFinal.Completed -> final.reply
+        is CommandFinal.Rejected -> throw GameTestAssertException("Expected recipe command completion, got $final")
+    }
 
     private fun useChest(player: ServerPlayer) {
         player.openMenu(SimpleMenuProvider({ id, inventory, _ ->
@@ -361,6 +373,70 @@ object SophisticatedBackpackGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = BATCH)
+    fun inventoryFillUsesApprovedPagesByOpenTimeEvenAfterBankReuse(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val menu = player.inventoryMenu
+            val backpack = ItemStack(ModItems.DIAMOND_BACKPACK.get())
+            player.inventory.setItem(0, ItemStack(Items.OAK_PLANKS))
+            player.inventory.setItem(9, backpack)
+            player.inventory.setItem(10, ItemStack(Items.ENDER_CHEST))
+            player.enderChestInventory.setItem(0, ItemStack(Items.OAK_PLANKS, 3))
+            val host = DynamicInventoryTestHost(player)
+            val old = host.open(main(10))
+            expect(host.ready(old), "first Ender view must be ready")
+            val first = host.openReady(main(9))
+            host.close(old)
+            val last = host.open(main(10))
+            expect(host.ready(last) && last.bankId == old.bankId, "a newer Ender grant reuses the lower bank")
+            val wrapper = BackpackWrapper.fromStack(backpack)
+            val storage = wrapper.inventoryHandler
+            val index = storage.slots - 1
+            storage.setStackInSlot(index, ItemStack(Items.OAK_PLANKS))
+            val commands = RecipeFillCommands.INVENTORY
+            val tokens = listOf(last.token, first.token)
+            val query = RecipeFillQuery(ResourceLocation.withDefaultNamespace("stick"), RecipeFillAmount.SINGLE,
+                RecipeFillScope(tokens, tokens))
+            val excluded = query.copy(scope = query.scope.copy(participating = emptyList()))
+            expect(host.command(commands.preview, excluded).completed().report.status == RecipeFillStatus.MISSING_MATERIALS,
+                "open but nonparticipating pages do not supply the second ingredient")
+            val preview = host.command(commands.preview, query).completed()
+            expect(storage.getStackInSlot(index).count == 1 && player.inventory.getItem(0).count == 1,
+                "preview borrows no items from the player or the off-screen row")
+            val request = RecipeFillRequest(query, requireNotNull(preview.ticket))
+            val fill = host.command(commands.fill, request)
+            val receipt = fill.stock
+            expect(fill.completed().status == RecipeFillStatus.COMPLETE && menu.getSlot(0).item.`is`(Items.STICK) &&
+                player.inventory.getItem(0).isEmpty && storage.getStackInSlot(index).isEmpty &&
+                player.enderChestInventory.getItem(0).count == 3 && receipt?.sequence == fill.sequence &&
+                receipt.stock.banks.single { it.token == first.token }.extension?.slots
+                    ?.single { it.slot.key == storageKey(index) }?.slot?.item?.isEmpty == true,
+                "player and oldest off-screen SB cell pay once before the reused Ender bank, with associated stock")
+            expect(host.command(commands.fill, request).result is CommandFinal.Rejected, "a used fill ticket cannot replay")
+            menu.carried = ItemStack(ModItems.STACK_UPGRADE_TIER_1.get())
+            host.click(host.capture(host.stock(first).target(first.token, upgradeKey(0))))
+            storage.setStackInSlot(index, ItemStack(Items.OAK_PLANKS, 100))
+            val max = query.copy(amount = RecipeFillAmount.MAXIMUM)
+            val observed = host.command(commands.preview, max).completed()
+            expect(observed.report.copies == 52, "real XXL stacks and Ender counts are not capped to one stack or counted twice")
+            val placed = host.command(commands.fill, RecipeFillRequest(max, requireNotNull(observed.ticket))).completed()
+            expect(placed.copies == 52 && menu.getSlot(1).item.count == 52 && menu.getSlot(3).item.count == 52 &&
+                storage.getStackInSlot(index).isEmpty && player.enderChestInventory.getItem(0).count == 1 &&
+                wrapper.upgradeHandler.getStackInSlot(0).`is`(ModItems.STACK_UPGRADE_TIER_1.get()),
+                "normal-sized native removals consume the large cell before the next page without touching the installed upgrade")
+            storage.setStackInSlot(index, ItemStack(Items.OAK_PLANKS, 3))
+            val pending = host.command(commands.preview, query).completed()
+            host.close(first)
+            expect(host.command(commands.fill, RecipeFillRequest(query, requireNotNull(pending.ticket))).result is CommandFinal.Rejected &&
+                storage.getStackInSlot(index).count == 3 && menu.getSlot(1).item.count == 52,
+                "a user-closed page invalidates its pending plan without extracting stock")
+            host.retire()
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
     fun compactingRunsOnUpstreamTickAfterOneRealSlotChange(helper: GameTestHelper) {
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()
@@ -379,7 +455,15 @@ object SophisticatedBackpackGameTests {
             repeat(3) { host.stock(grant) }
             expect(menu.carried.isEmpty && wrapper.inventoryHandler.getStackInSlot(0).count == 10,
                 "stock observation and GUI clicks do not drive the compacting tick")
+            val commands = RecipeFillCommands.INVENTORY
+            val tokens = listOf(grant.token)
+            val query = RecipeFillQuery(ResourceLocation.withDefaultNamespace("iron_nugget"), RecipeFillAmount.MAXIMUM,
+                RecipeFillScope(tokens, tokens))
+            val preview = host.command(commands.preview, query).completed()
+            expect(preview.report.copies == 10, "the original real iron stock is available without running the upgrade")
             ModItems.DIAMOND_BACKPACK.get().inventoryTick(backpack, player.level(), player, 9, false)
+            expect(host.command(commands.fill, RecipeFillRequest(query, requireNotNull(preview.ticket))).result is CommandFinal.Rejected &&
+                menu.getSlot(1).item.isEmpty, "compacting after preview retires the ticket even with fresh outer request state")
             val resulting = host.stock(grant).slots.filter { it.role == CarriedSlotRole.STORAGE }.map { it.slot.item }
             expect(resulting.filter { it.`is`(Items.IRON_BLOCK) }.sumOf { it.count } == 1 &&
                 resulting.filter { it.`is`(Items.IRON_INGOT) }.sumOf { it.count } == 1,

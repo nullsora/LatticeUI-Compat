@@ -240,7 +240,7 @@ class JeiBookmarksModule private constructor(
             else -> null
         }
         val pageCount = live?.let(::pages) ?: 1
-        return JeiBookmarksView(page.coerceIn(0, pageCount - 1), pageCount, cells, plan, message)
+        return JeiBookmarksView(page.coerceIn(0, pageCount - 1), pageCount, cells, plan, message, navigation?.direction)
     }
 
     fun draw(surface: JeiBookmarksSurface) {

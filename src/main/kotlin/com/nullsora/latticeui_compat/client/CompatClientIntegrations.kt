@@ -10,6 +10,9 @@ import com.nullsora.latticeui_compat.LatticeUICompat
 import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions
 import com.nullsora.latticeui_compat.integration.backpack.binding.client.BackpackClientIntegration
 import com.nullsora.latticeui_compat.integration.curios.binding.client.CuriosClientIntegration
+import com.nullsora.latticeui_compat.integration.bd.client.BdClient
+import com.nullsora.latticeui_compat.integration.bd.shared.BD_MOD
+import com.nullsora.latticeui_compat.integration.bd.shared.BD_VERSION
 import com.nullsora.latticeui_compat.integration.jei.binding.JeiBrowserIntegration
 import com.nullsora.latticeui_compat.integration.jei.binding.JeiBookmarksIntegration
 import com.nullsora.latticeui_compat.integration.jei.target.RuntimeJeiBookmarks
@@ -34,6 +37,11 @@ object CompatClientIntegrations {
     }
 
     private fun register() {
+        val bd = ModList.get().getModContainerById(BD_MOD).orElse(null)
+        if (bd != null) isolated("BeyondDimensions") {
+            if (bd.modInfo.version.toString() == BD_VERSION) BdClient.register()
+            else logger.warn("Unsupported BeyondDimensions version {}", bd.modInfo.version)
+        }
         registerJei(ModList.get().isLoaded("jei"), ModuleRegistries::register,
             { JeiBrowserIntegration.registerClient() }, { JeiBookmarksIntegration.registerClient() })
         if (ModList.get().isLoaded("curios")) isolated("Curios") {

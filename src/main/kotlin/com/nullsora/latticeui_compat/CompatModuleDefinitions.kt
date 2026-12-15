@@ -14,9 +14,27 @@ import com.nullsora.latticeui.api.ModuleTitleDisplay
 import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_MODULE_ID
 import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_VIEWPORT
 import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
+import com.nullsora.latticeui_compat.integration.bd.shared.BD_STORAGE
+import com.nullsora.latticeui_compat.integration.bd.shared.BD_CRAFT
 
 /** Common display declarations contain no optional-target or Minecraft client types. */
 object CompatModuleDefinitions {
+    val bdNetwork = StringSetting("network", "", 4096, SettingSharing.LOCAL_DISPLAY)
+
+    private fun terminal(id: String, policy: InstancePolicy, footprint: FootprintSpec) = ModuleDefinition(
+        id = id,
+        titleTranslationKey = "screen.latticeui_compat.module.${id.substringAfter(':')}",
+        contexts = setOf(LayoutKind.BACKPACK, LayoutKind.SHARED_OVERLAY),
+        instances = policy,
+        variants = listOf(DisplayVariant("default", "screen.latticeui_compat.bd.default", footprint)),
+        settings = SettingsSchema(1, listOf(bdNetwork)),
+        supportsHoverTitle = true,
+    )
+
+    val bdStorage = terminal(BD_STORAGE, InstancePolicy.MULTIPLE, FootprintSpec.Resizable(
+        ModuleGridSize(20, 14), ModuleGridSize(64, 64), ModuleGridSize(2, 2), ModuleGridSize(22, 18)))
+    val bdCrafting = terminal(BD_CRAFT, InstancePolicy.SINGLE, FootprintSpec.Fixed(ModuleGridSize(14, 10)))
+
     val carriedBackpack = ModuleDefinition(
         id = BACKPACK_MODULE_ID,
         titleTranslationKey = "screen.latticeui_compat.module.carried_backpack",

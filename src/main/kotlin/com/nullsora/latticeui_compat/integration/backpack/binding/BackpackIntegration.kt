@@ -96,6 +96,7 @@ internal object BackpackIntegration : ServerCarriedContainerProvider {
             inventory.forEachIndexed { index, slot ->
                 add(ServerCarriedSlot(
                     ServerModuleSlot(storageKey(index), slot, ModuleSlotIdentity.logical(identity, index)),
+                    suppliesMaterials = native.suppliesMaterials(index),
                     beforeClick = { menu, type, button, current ->
                         native.beforeStorageClick(index, menu, type, button, current)
                     },

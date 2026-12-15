@@ -6,6 +6,7 @@ import com.nullsora.latticeui_compat.integration.jei.target.RuntimeJeiBookmarks
 import mezz.jei.api.IModPlugin
 import mezz.jei.api.JeiPlugin
 import mezz.jei.api.gui.handlers.IGlobalGuiHandler
+import mezz.jei.api.registration.IAdvancedRegistration
 import mezz.jei.api.registration.IGuiHandlerRegistration
 import mezz.jei.api.runtime.IJeiRuntime
 import net.minecraft.resources.ResourceLocation
@@ -16,6 +17,7 @@ import com.nullsora.latticeui.api.client.ClientNativeTextFocus
 @JeiPlugin
 class LatticeUIJeiPlugin(private val extraAreas: IGlobalGuiHandler = JeiExtraAreas()) : IModPlugin {
     private var textFocus: AutoCloseable? = null
+    private var fillButtons: JeiFillButtons? = null
     override fun getPluginUid(): ResourceLocation = ResourceLocation.fromNamespaceAndPath("latticeui_compat", "independent_queries")
 
     override fun registerGuiHandlers(registration: IGuiHandlerRegistration) {
@@ -23,7 +25,13 @@ class LatticeUIJeiPlugin(private val extraAreas: IGlobalGuiHandler = JeiExtraAre
         if (extraAreas is JeiExtraAreas) ClientUiDiagnostics.support(ClientUiDiagnostics.Stage.JEI_EXTRA_AREAS)
     }
 
+    override fun registerAdvanced(registration: IAdvancedRegistration) {
+        fillButtons?.bind(null)
+        fillButtons = JeiFillButtons().also { registration.addRecipeButtonFactory(it) }
+    }
+
     override fun onRuntimeAvailable(jeiRuntime: IJeiRuntime) {
+        fillButtons?.bind(jeiRuntime)
         textFocus?.close()
         textFocus = ClientNativeTextFocus.register { jeiRuntime.ingredientListOverlay.hasKeyboardFocus() }
         try { JeiQueries.bind(jeiRuntime) }
@@ -31,6 +39,7 @@ class LatticeUIJeiPlugin(private val extraAreas: IGlobalGuiHandler = JeiExtraAre
     }
 
     override fun onRuntimeUnavailable() {
+        fillButtons?.bind(null)
         textFocus?.close()
         textFocus = null
         // Also drops an early WaitingForClient runtime, not only a fully probed binding.

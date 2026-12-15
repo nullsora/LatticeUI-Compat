@@ -253,8 +253,10 @@ class JeiBrowserModuleTest {
             module.input(ModuleInput.CharacterTyped('Z', 0))
             module.input(ModuleInput.KeyPressed(67, 0, 2)) // Copy selected/empty selection must be harmless.
             module.input(ModuleInput.CharacterTyped(' ', 0))
+            assertFalse(module.view().noResults, "Pending text must not inherit the previous empty query's red tint")
             host.tick(module, 41)
             assertEquals("Z ", queries.requests.last().rawText)
+            assertTrue(module.view().noResults, "A current empty query uses JEI's no-results tint")
             module.input(ModuleInput.KeyPressed(257, 0, 0))
             host.focus(module, ModuleFocus.NONE)
             assertEquals("", host.committedQuery())
@@ -759,8 +761,10 @@ class JeiBrowserModuleTest {
                 if (variant.startsWith("roomy")) {
                     val navY = if (variant == "roomy_top") 12.0 else 132.0
                     assertTrue(module.input(ModuleInput.PointerPressed(150.0, navY, 0, 0)).capturePointer)
+                    assertEquals(1, module.view().navigationPressed)
                     assertEquals(1, module.view().page, "Press alone must not turn a page")
                     assertTrue(module.input(ModuleInput.PointerReleased(150.0, navY, 0, 0)).consumed)
+                    assertEquals(null, module.view().navigationPressed)
                     assertEquals(2, module.view().page)
                     module.input(ModuleInput.PointerPressed(12.0, navY, 0, 0)) // Previous remains enabled on the final page.
                     assertTrue(module.input(ModuleInput.PointerReleased(80.0, navY, 0, 0)).consumed)
