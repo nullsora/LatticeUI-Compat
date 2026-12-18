@@ -36,7 +36,11 @@ internal class JeiFillSession {
             FillStage.Returning -> {
                 if (++ticks > 200) { stage = FillStage.Failure("unavailable"); return }
                 if (!ready) return
-                val targets = candidates().filter { it.valid() }
+                // Capture already checks expansion (including the built-in grid). A qualified
+                // host with no such grid is distinct from a transport catalog still warming.
+                val expanded = candidates()
+                if (expanded.isEmpty()) { stage = FillStage.Failure("restore"); return }
+                val targets = expanded.filter { it.valid() }
                 if (targets.isEmpty()) return
                 stage = FillStage.Choose(targets)
                 if (targets.size == 1) choose(targets.single())
@@ -61,7 +65,7 @@ internal class JeiFillSession {
     fun choose(candidate: FillCandidate) {
         val choice = stage as? FillStage.Choose ?: return
         if (candidate !in choice.candidates) return
-        if (!candidate.valid()) { stage = FillStage.Failure("stale"); return }
+        if (choice.candidates.any { !it.valid() }) { stage = FillStage.Failure("stale"); return }
         selected = candidate
         ticks = 0
         stage = FillStage.Previewing

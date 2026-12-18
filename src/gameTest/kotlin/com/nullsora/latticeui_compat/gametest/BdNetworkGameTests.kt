@@ -70,7 +70,7 @@ object BdNetworkGameTests {
                     try {
                         BdStock.CODEC.encode(buf, message)
                         val copy = BdStock.CODEC.decode(buf)
-                        check(!buf.isReadable && copy.generation == lease.generation)
+                        check(!buf.isReadable && copy.generation == lease.generation && copy.more == message.more)
                         addAll(copy.entries)
                     } finally { buf.release() }
                 }
@@ -114,12 +114,14 @@ object BdNetworkGameTests {
             val binding = host.command(BdCommands.select(BD_STORAGE), BdSelection(view, net.id.toString())).result
             val generation = (binding as CommandFinal.Completed).reply.generation
             val subscription = requireNotNull(BdAccess.storage(player, generation))
-            fun flush() = buildList<BdEntry> { subscription.flush(player) { addAll(it.entries) } }
+            val batches = mutableListOf<Boolean>()
+            fun flush() = buildList<BdEntry> { subscription.flush(player) { batches += it.more; addAll(it.entries) } }
             val first = flush()
             check(first.size == BdStock.LIMIT)
             val row = first.first()
             net.unifiedStorage.extract(row.key, 1, false, false)
             val second = flush()
+            check(batches == listOf(true, false))
             check(second.single { it.handle == row.handle }.amount == 0L)
             check((first + second).map { it.key }.toSet() == keys.toSet() && flush().isEmpty())
             net.unifiedStorage.insert(row.key, 1, false)

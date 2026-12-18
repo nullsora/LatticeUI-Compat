@@ -13,6 +13,7 @@ import com.wintercogs.beyonddimensions.client.ui.kit.BdIcons
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 import net.neoforged.neoforge.network.PacketDistributor
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -28,9 +29,11 @@ internal object BdClient {
             val client = Minecraft.getInstance()
             BdModule(context, requireNotNull(client.screen), requireNotNull(client.player).uuid, theme).also { modules += it }
         }
-        check(ClientModules.register(BD_STORAGE, factory, cursorOnly = true, frameTint = theme.frameTint)
+        check(ClientModules.register(BD_STORAGE, factory, cursorOnly = true, frameTint = theme.frameTint,
+            taskbarIcon = ResourceLocation.fromNamespaceAndPath(BD_MOD, "net_creater"))
             is ClientModuleRegistrationResult.Registered)
-        check(ClientModules.register(BD_CRAFT, factory, inventory = true, frameTint = theme.frameTint)
+        check(ClientModules.register(BD_CRAFT, factory, inventory = true, frameTint = theme.frameTint,
+            taskbarIcon = ResourceLocation.fromNamespaceAndPath(BD_MOD, "net_pathway"))
             is ClientModuleRegistrationResult.Registered)
     }
 }
@@ -63,7 +66,10 @@ internal class BdPreferences(player: UUID) {
 internal fun bdText(key: String, vararg args: Any) = Component.translatable("screen.latticeui_compat.bd.$key", *args)
 
 internal class BdModule(private val context: ModuleClientContext, val screen: Screen, player: UUID,
-                        private val theme: BdTheme) : ClientModule {
+                        private val theme: BdTheme,
+                        private val unsubscribe: (Long) -> Unit = { view ->
+                            if (Minecraft.getInstance().connection != null) PacketDistributor.sendToServer(BdUnsubscribe(view))
+                        }) : ClientModule {
     companion object {
         private val views = AtomicLong()
     }
@@ -73,6 +79,10 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
     private val select = BdCommands.select(context.typeId)
     private val choices = BdCommands.choices(context.typeId)
     private var binding: BdBinding? = null
+    private data class Browsing(val preference: String?, override val taskbarLabel: String?,
+                                val storage: BdBrowser.Browsing?, val pendingPreference: Boolean) : ModuleMinimizedState
+    private var selected: String? = null
+    private var resumed: Browsing? = null
     private var picker: List<BdChoice>? = null
     private var offset = 0
     private var receiptTicks = 0
@@ -80,15 +90,29 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
         set(value) { field = value; receiptTicks = if (value == null) 0 else 100 }
     private var busy = false
     private var tried = false
+    private var closed = false
     private var save: String? = null
     private var timeout = 0
     private val storage = if (craft) null else BdBrowser(::transfer)
-    val restoring get() = (!tried || busy) && context.inventory?.status != ModuleInventoryStatus.UNAVAILABLE &&
-        context.snapshot()?.let { preferences.read(it.settings.settings[bdNetwork]).isNotEmpty() } == true
+    private fun preference(local: String) = resumed?.preference ?: preferences.read(local)
+    val restoring get() = !closed && (!tried || busy) && context.inventory?.status != ModuleInventoryStatus.UNAVAILABLE &&
+        context.snapshot()?.let { preference(it.settings.settings[bdNetwork]).isNotEmpty() } == true
 
-    fun currentCraft(): Long? {
+    override fun saveMinimizedState(): ModuleMinimizedState =
+        resumed?.let { if (tried && !busy) it.copy(taskbarLabel = null) else it }
+            ?: Browsing(selected, binding?.name, storage?.browsing(), save != null && save == selected)
+
+    override fun restoreMinimizedState(state: ModuleMinimizedState) {
+        // Never inherit a view id, generation, cursor endpoint or resource handle.
+        resumed = state as? Browsing
+    }
+
+    fun currentCraft(): Long? = if (busy || picker != null) null else boundCraft()
+
+    private fun boundCraft(): Long? {
         val id = binding?.generation ?: return null
-        if (!craft || context.snapshot()?.mode != LayoutMode.USE || Minecraft.getInstance().screen !== screen) return null
+        if (!craft || context.snapshot()?.mode != LayoutMode.USE ||
+            context.inventory?.status != ModuleInventoryStatus.READY || Minecraft.getInstance().screen !== screen) return null
         val metadata = context.inventory?.snapshot()?.metadata ?: return null
         return id.takeIf { metadata.size == 8 && ByteBuffer.wrap(metadata).long == id }
     }
@@ -106,7 +130,7 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
         }
         val local = state.settings.settings[bdNetwork]
         if (!tried && !busy) {
-            val preference = preferences.read(local)
+            val preference = preference(local)
             if (preference.isEmpty()) tried = true
             else if (context.commands.availability(select) == CommandAvailability.Available) bind(preference, false)
         }
@@ -120,7 +144,7 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
         }
         if (craft) {
             val stock = inventory.snapshot() ?: return
-            if (binding != null && currentCraft() == null && !busy) revoke()
+            if (binding != null && !busy && boundCraft() == null) revoke()
             val placements = if (picker != null || binding == null) emptyList() else stock.slots.map { slot ->
                 val cell = BdLayout.craftCells.getValue(slot.key)
                 ModuleSlotPlacement(slot.key, cell.x + 1, cell.y + 1)
@@ -152,10 +176,13 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
     private fun bind(preference: String, remember: Boolean) {
         tried = true
         submit(select, BdSelection(view, preference)) { next ->
-            storage?.reset()
+            val restored = resumed?.takeIf { !remember && it.preference == preference }
+            storage?.reset(restored?.storage)
+            resumed = null
+            selected = preference
             binding = next
             picker = null
-            if (remember) save = preference
+            if (remember || restored?.pendingPreference == true) save = preference
         }
     }
 
@@ -179,14 +206,15 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
     }
 
     private fun revoke() {
+        selected = null
         binding = null
         message = bdText("revoked")
         storage?.reset()
     }
 
     fun receive(stock: BdStock) {
-        if (!craft && stock.generation == binding?.generation) {
-            if (stock.revoked) revoke() else storage?.update(stock.entries)
+        if (!craft && stock.generation == binding?.generation && context.snapshot() != null) {
+            if (stock.revoked) revoke() else storage?.update(stock.entries, stock.more)
         }
     }
 
@@ -269,8 +297,11 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
     }
 
     override fun close() {
+        if (closed) return
+        closed = true
+        request++
+        binding = null
         BdClient.modules.remove(this)
-        if (!craft && tried && Minecraft.getInstance().connection != null)
-            PacketDistributor.sendToServer(BdUnsubscribe(view))
+        if (!craft && tried) unsubscribe(view)
     }
 }

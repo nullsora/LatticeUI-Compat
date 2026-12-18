@@ -74,6 +74,7 @@
   "screen.latticeui_compat.jei.fill.unchanged": "No change",
   "screen.latticeui_compat.jei.fill.stale": "Fill conditions changed. Try again.",
   "screen.latticeui_compat.jei.fill.unavailable": "No matching grid is ready.",
+  "screen.latticeui_compat.jei.fill.restore": "Restore a matching crafting grid first. For BD, select a network.",
   "screen.latticeui_compat.jei.fill.rejected": "Fill request rejected. Try again.",
   "screen.latticeui_compat.jei.fill.uncertain": "Result unknown. Check the grid before retrying.",
   "screen.latticeui_compat.jei.fill.close": "Close",

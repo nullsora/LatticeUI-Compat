@@ -3,7 +3,6 @@ package com.nullsora.latticeui_compat.integration.jei.binding
 import com.nullsora.latticeui_compat.integration.jei.target.EntryCallResult
 import com.nullsora.latticeui_compat.integration.jei.target.QueryResult
 
-import com.nullsora.latticeui.api.client.ModuleClientSnapshot
 import com.nullsora.latticeui.api.client.ModulePointer
 import com.nullsora.latticeui.api.client.ModuleRenderFrame
 import com.nullsora.latticeui.api.client.ModuleTooltip
@@ -11,15 +10,9 @@ import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 
 /** Borrowed drawing seam. The production surface wraps one core frame, never a stored GUI. */
-interface JeiBrowserSurface {
-    val state: ModuleClientSnapshot
-    val pointer: ModulePointer?
-    val screenMouseX: Int
-    val screenMouseY: Int
+interface JeiBrowserSurface : JeiGridSurface<JeiBrowserCell, JeiBrowserTooltipSurface> {
     fun chrome(view: JeiBrowserView)
     fun ingredient(result: QueryResult.Ready, cell: JeiBrowserCell): EntryCallResult<Unit>
-    fun highlight(cell: JeiBrowserCell) = Unit
-    fun tooltip(draw: (JeiBrowserTooltipSurface) -> Unit): Boolean
 }
 
 fun interface JeiBrowserTooltipSurface {

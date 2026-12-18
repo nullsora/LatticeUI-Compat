@@ -14,15 +14,9 @@ data class JeiBookmarksView(
 )
 
 /** Borrowed graphics Adapter, not a second bookmark store or input owner. */
-interface JeiBookmarksSurface {
-    val state: ModuleClientSnapshot
-    val pointer: ModulePointer?
-    val screenMouseX: Int
-    val screenMouseY: Int
+interface JeiBookmarksSurface : JeiGridSurface<JeiBookmarkCell, JeiBookmarksTooltipSurface> {
     fun chrome(view: JeiBookmarksView)
     fun entry(snapshot: BookmarkSnapshot, cell: JeiBookmarkCell): EntryCallResult<Unit>
-    fun highlight(cell: JeiBookmarkCell) {}
-    fun tooltip(draw: (JeiBookmarksTooltipSurface) -> Unit): Boolean
 }
 
 fun interface JeiBookmarksTooltipSurface {

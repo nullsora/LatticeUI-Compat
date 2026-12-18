@@ -20,6 +20,7 @@ internal class BdSubscription(val lease: BdLease) : AutoCloseable {
     private val pending = linkedSetOf<IStackKey<*>>()
     private var next = 0
     private var rescan = true
+    private var initial = true
     private val changed = storage.subscribeAny(this) { rescan = true }
     private val delta = storage.subscribeDelta(this) { key, _, _ -> pending += key }
 
@@ -33,7 +34,7 @@ internal class BdSubscription(val lease: BdLease) : AutoCloseable {
             storage.storage.forEach { pending += it.key() }
             rescan = false
         }
-        if (pending.isEmpty()) return
+        if (pending.isEmpty() && !initial) return
         val buffer = RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess(), ConnectionType.NEOFORGE)
         try {
             val batch = mutableListOf<BdEntry>()
@@ -52,7 +53,10 @@ internal class BdSubscription(val lease: BdLease) : AutoCloseable {
                 require(buffer.readableBytes() < 900 * 1024) { "BD resource exceeds display payload budget" }
                 batch += BdEntry(handle, key, amount, storage.lastModifiedTimeMap[key] ?: 0L)
             }
-            if (batch.isNotEmpty() && lease.valid()) send(BdStock(lease.generation, false, batch))
+            if ((batch.isNotEmpty() || initial) && lease.valid()) {
+                send(BdStock(lease.generation, false, batch, more = pending.isNotEmpty()))
+                if (pending.isEmpty()) initial = false
+            }
         } finally { buffer.release() }
     }
 

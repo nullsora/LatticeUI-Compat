@@ -1,6 +1,10 @@
 # LatticeUI Compat
 
-LatticeUI 的独立兼容附属，mod ID 为 `latticeui_compat`，双端安装。已接入 JEI、Curios 和精妙背包；超越维度尚未接入。各集成的验证与结案状态见[本地票据](.scratch/latticeui-compat/issues/)。
+LatticeUI 的独立兼容附属，mod ID 为 `latticeui_compat`，双端安装。已接入 JEI、Curios、精妙背包和超越维度。各集成的验证与结案状态见[本地票据](.scratch/latticeui-compat/issues/)。
+
+## 窗口切换
+
+点击标题 `−` 最小化，在底部任务栏还原。同一界面内，JEI 浏览器、书签和超越维度终端保留浏览位置。最小化超越维度存储终端只暂停该窗口的订阅，还原时重验选网并刷新；最小化合成终端不会清空共享九格。使用 JEI 填充前，请先还原要使用的合成窗口。
 
 ## JEI 侧栏与书签
 

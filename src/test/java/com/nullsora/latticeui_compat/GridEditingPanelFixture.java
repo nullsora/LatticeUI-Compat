@@ -57,7 +57,8 @@ public final class GridEditingPanelFixture implements AutoCloseable {
             (id, hidden) -> false, null, null, Component.empty(), () -> true, () -> Unit.INSTANCE,
              (text, width) -> 96, save, () -> font, Collections::emptyMap, layout::getModuleTypes, ignored -> true,
              null, ignored -> 0, ignored -> false, layout::addModule,
-             ignored -> { throw new AssertionError("The in-place editor does not plan module additions"); }, null);
+             ignored -> { throw new AssertionError("The in-place editor does not plan module additions"); }, null,
+             () -> true, ignored -> Unit.INSTANCE);
     }
 
     public void select(ModuleView target) {

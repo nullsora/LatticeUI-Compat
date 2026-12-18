@@ -323,7 +323,8 @@ class JeiBrowserModuleTest {
             assertTrue(painted.all { it.width == 16 && it.height == 16 })
             assertEquals(listOf(painted[1]), highlighted, "The highest-owner current pointer must highlight exactly its native-sized drawn cell")
             assertEquals(queriesBefore, queries.queryCount, "Drawing must not query the engine")
-            delayed.removeAt(0)(tooltipSurface)
+            val firstTooltip = delayed.removeAt(0)
+            repeat(2) { firstTooltip(tooltipSurface) }
             assertEquals(listOf(Triple(1, 530, 732)), tooltips, "Tooltip uses the same second icon and screen coordinates, not translated local coordinates")
             module.draw(surface)
             host.tick(module, 51)
@@ -380,12 +381,14 @@ class JeiBrowserModuleTest {
             assertTrue(highlighted.isEmpty())
             queries.valid = true
             host.tick(module, 56)
+            val beforeRetire = painted.size
             duringPaint = {
                 host.variantId = "compact_bottom"
                 module.invalidated(ModuleInvalidation.GEOMETRY_CHANGED)
                 duringPaint = {}
             }
             module.draw(surface)
+            assertEquals(beforeRetire + 1, painted.size, "A retired first cell must stop the loop immediately")
             assertTrue(highlighted.isEmpty(), "A renderer callback cannot leave an old-layout highlight alive after same-bounds variant invalidation")
         } finally { module.close(); layout.close() }
     }

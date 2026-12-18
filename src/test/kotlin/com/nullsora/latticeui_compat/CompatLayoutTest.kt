@@ -56,7 +56,7 @@ class CompatLayoutTest {
                 val author = com.nullsora.latticeui.layout.ModuleDefaults.author(type, kind)
                 assertEquals(author, defaults.forModule(type, kind))
                 val entry = json[type.definition.id].asJsonObject[kind.fileId].asJsonObject
-                assertEquals(setOf("variant", "titleDisplay", "size", "anchor", "gridOffset", "present", "hidden", "order", "settings"),
+                assertEquals(setOf("variant", "titleDisplay", "size", "anchor", "gridOffset", "present", "order", "settings"),
                     entry.keySet())
                 assertEquals(author.titleDisplay.id, entry["titleDisplay"].asString)
             }

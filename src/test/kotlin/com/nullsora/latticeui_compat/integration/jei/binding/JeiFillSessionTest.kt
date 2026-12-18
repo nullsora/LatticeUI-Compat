@@ -58,8 +58,10 @@ class JeiFillSessionTest {
         val session = JeiFillSession()
         val target = Target("2x2")
         session.tick(false) { error("a parent screen is not a qualified host") }
-        session.tick(true) { emptyList() }
+        target.live = false
+        session.tick(true) { listOf(target.candidate) }
         assertEquals(FillStage.Returning, session.stage)
+        target.live = true
         session.tick(true) { listOf(target.candidate) }
         assertEquals(FillStage.Previewing, session.stage)
         session.tick(false) { error("still waiting for preview") }
@@ -73,6 +75,25 @@ class JeiFillSessionTest {
         target.replies.single()(CommandFinal.Completed(partial))
         assertEquals(FillStage.Done(partial), session.stage, "show actual stock outcome, not the earlier estimate")
         assertTrue(session.finished)
+    }
+
+    @Test fun `no expanded matching grid prompts restoration without waiting for the command timeout`() {
+        val session = JeiFillSession()
+        session.tick(false) { error("restoring host") }
+        session.tick(true) { emptyList() }
+        assertEquals(FillStage.Failure("restore"), session.stage)
+        session.tick(true) { error("restoring a grid later must not retry the previous fill") }
+    }
+
+    @Test fun `a changed pair of expanded grids cancels even a click before the following tick`() {
+        val session = JeiFillSession()
+        val inventory = Target("2x2")
+        val bd = Target("3x3")
+        session.tick(true) { listOf(inventory.candidate, bd.candidate) }
+        inventory.live = false
+        session.choose(bd.candidate)
+        assertEquals(FillStage.Failure("stale"), session.stage)
+        assertTrue(inventory.previews.isEmpty() && bd.previews.isEmpty())
     }
 
     @Test fun `selecting a grid is the last user action even for partial fill and a busy successor cannot reuse the ticket`() {

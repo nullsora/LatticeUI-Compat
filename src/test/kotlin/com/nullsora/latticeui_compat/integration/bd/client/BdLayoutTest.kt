@@ -11,6 +11,23 @@ import org.junit.jupiter.api.Test
 import org.lwjgl.glfw.GLFW
 
 class BdLayoutTest {
+    @Test fun `restored browsing does not restore text focus or clamp scroll to the first partial batch`() {
+        val state = ModuleClientSnapshot(198, 162, LayoutMode.USE,
+            ModuleSettingsSnapshot(CompatModuleDefinitions.bdStorage.settings.defaults, 0),
+            0, ModuleFocus.NONE, 1, "default")
+        val browser = BdBrowser { _, _, _ -> error("presentation cannot request a transfer") }
+        val saved = BdBrowser.Browsing("@mod", BdBrowser.Filter.ITEMS, BdBrowser.Order.NAME, true, "7", 32)
+        browser.reset(saved)
+        browser.tick(state)
+        browser.update(emptyList(), more = true)
+        browser.tick(state)
+        assertEquals(saved, browser.browsing())
+        assertEquals(ModuleFocusRequest.CLEAR, browser.input(ModuleInput.CharacterTyped('a', 0), state).focus)
+        browser.update(emptyList(), more = false)
+        browser.tick(state)
+        assertEquals(saved.copy(top = 0), browser.browsing())
+    }
+
     @Test fun `toolbar gaps never deposit and quantity survives resizing until reset`() {
         val settings = CompatModuleDefinitions.bdStorage.settings.validate(1, emptyMap<String, String>()) as SettingsValidation.Valid
         var state = ModuleClientSnapshot(198, 162, LayoutMode.USE, ModuleSettingsSnapshot(settings.settings, 0),

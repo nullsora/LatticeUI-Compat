@@ -27,6 +27,39 @@ class JeiBrowserHostRoutingTest {
     @TempDir lateinit var directory: Path
 
     @TestFactory
+    fun `minimize preserves draft and page without retaining focus or materialized query`() = LayoutKind.entries.map { kind ->
+        DynamicTest.dynamicTest(kind.name) {
+            Harness(directory.resolve("minimize-${kind.fileId}"), kind, count = 100).use { h ->
+                h.tick()
+                h.clickSearch()
+                assertTrue(h.host.character('x'))
+                h.tick()
+                val bounds = requireNotNull(h.session.visibleModuleView(h.id)?.contentBounds)
+                assertTrue(h.host.scroll(bounds.left + 10, bounds.top + 32, -1.0))
+                assertEquals(1, h.browser.view().page)
+                val old = h.context
+                val materialized = h.queries.latest
+                assertTrue(h.session.minimizeModule(h.id))
+                h.tick(); h.tick()
+                assertNull(old.snapshot())
+                assertSame(materialized, h.queries.latest)
+                assertTrue(h.session.restoreModule(h.id))
+                h.queries.available = false
+                h.tick()
+                assertTrue(h.browser.view().cells.isEmpty())
+                h.queries.available = true
+                h.tick()
+                assertNotSame(materialized, h.queries.latest)
+                assertEquals("x", h.browser.view().query)
+                assertEquals(1, h.browser.view().page)
+                assertEquals(ModuleFocus.NONE, h.snapshot().focus)
+                assertEquals("", h.savedQuery())
+                assertFalse(h.host.character('y'))
+            }
+        }
+    }
+
+    @TestFactory
     fun `real host accepts search focus replies and failed Enter is attempted only once`() = LayoutKind.entries.flatMap { kind ->
         listOf("enter", "failed-enter", "mouse-clear", "keyboard-clear").map { action -> DynamicTest.dynamicTest("${kind.name} $action") {
             Harness(directory.resolve("${kind.fileId}-$action"), kind, if (action.endsWith("clear")) "saved query" else "").use { h ->

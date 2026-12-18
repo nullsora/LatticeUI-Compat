@@ -5,6 +5,7 @@ import com.nullsora.latticeui.api.client.*
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import com.nullsora.latticeui_compat.integration.jei.target.*
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 
 class JeiBookmarksAvailability(
     private val advance: (Long) -> BookmarkState = { RuntimeJeiBookmarks.state() },
@@ -35,10 +36,13 @@ class JeiBookmarksAvailability(
 }
 
 object JeiBookmarksIntegration {
+    private val icon = ResourceLocation.withDefaultNamespace("book")
     fun registerClient(): ClientModuleRegistrationResult = ClientModules.register(
         CompatModuleDefinitions.jeiBookmarks.id, JeiBookmarksModule.factory(), JeiBookmarksAvailability(),
+        taskbarIcon = icon,
     )
     fun registerClient(registry: ClientModuleRegistry.Builder, availability: ClientModuleAvailability): ClientModuleRegistrationResult = registry.register(
         CompatModuleDefinitions.jeiBookmarks.id, JeiBookmarksModule.factory(), availability,
+        taskbarIcon = icon,
     )
 }

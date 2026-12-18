@@ -22,6 +22,33 @@ import net.minecraft.network.chat.Component
 class JeiBookmarksHostRoutingTest {
     @TempDir lateinit var directory: Path
 
+    @Test
+    fun `minimizing a bookmark view retains only its page and refresh clamps to the new list`() {
+        Harness(directory.resolve("minimize"), LayoutKind.SHARED_OVERLAY).use { h ->
+            h.native.config().front = false
+            repeat(27) { h.native.runtime().bookmarkManager.add(JeiBookmarksNativeFixture.newMaterial(h.native.runtime(), "material$it")) }
+            h.tick()
+            assertTrue(h.scroll(10.0, 30.0, -1.0))
+            assertEquals(1, h.module.view().page)
+            val previous = h.module
+            val reads = h.bookmarkReads
+            assertTrue(h.session.minimizeModule(h.id))
+            h.tick(); h.tick()
+            assertEquals(reads, h.bookmarkReads)
+            assertTrue(h.session.restoreModule(h.id))
+            h.tick()
+            assertNotSame(previous, h.module)
+            assertEquals(1, h.module.view().page)
+            assertTrue(h.session.minimizeModule(h.id))
+            h.tick()
+            h.native.list().setFromConfigFile(emptyList())
+            assertTrue(h.session.restoreModule(h.id))
+            h.tick()
+            assertEquals(0, h.module.view().page)
+            assertTrue(h.module.view().cells.isEmpty())
+        }
+    }
+
     @TestFactory
     fun `rebound bookmark key removes the hovered exact recipe without opening a page`() = LayoutKind.entries.map { kind ->
         DynamicTest.dynamicTest(kind.name) {
@@ -154,6 +181,7 @@ class JeiBookmarksHostRoutingTest {
             val delayed = mutableListOf<(JeiBookmarksTooltipSurface) -> Unit>()
             val editTitles = mutableListOf<Component>()
             var pageChrome = 0
+            var retireDuringDraw = false
             val surface = object : JeiBookmarksSurface, JeiEditPlaceholderSurface {
                 override val state get() = requireNotNull(h.context.snapshot())
                 override val pointer = ModulePointer(10.0, 30.0)
@@ -161,7 +189,10 @@ class JeiBookmarksHostRoutingTest {
                 override val screenMouseY = 200
                 override fun chrome(view: JeiBookmarksView) { pageChrome++ }
                 override fun editPlaceholder(title: Component) { editTitles += title }
-                override fun entry(snapshot: BookmarkSnapshot, cell: JeiBookmarkCell) = h.bookmarks.render(snapshot, cell.entry, graphics, cell.x, cell.y)
+                override fun entry(snapshot: BookmarkSnapshot, cell: JeiBookmarkCell) =
+                    h.bookmarks.render(snapshot, cell.entry, graphics, cell.x, cell.y).also {
+                        if (retireDuringDraw) assertTrue(h.session.minimizeModule(h.id))
+                    }
                 override fun tooltip(draw: (JeiBookmarksTooltipSurface) -> Unit): Boolean { delayed += draw; return true }
             }
             h.module.draw(surface)
@@ -171,7 +202,7 @@ class JeiBookmarksHostRoutingTest {
                 assertTrue(h.bookmarks.isCurrent(snapshot)); assertEquals(100, x); assertEquals(200, y)
                 tooltips++; EntryCallResult.Completed(Unit)
             }
-            delayed.single()(tooltip)
+            repeat(2) { delayed.single()(tooltip) }
             assertEquals(1, tooltips)
             h.module.draw(surface)
             h.host.geometryChanged()
@@ -204,6 +235,17 @@ class JeiBookmarksHostRoutingTest {
                 "title editing keeps the rendered bookmarks but never schedules a hover tooltip")
             assertEquals(1, editTitles.size, "title editing does not draw the protection-edit placeholder")
             assertFalse(h.press(10.0, 30.0))
+            h.session.setMode(LayoutMode.USE)
+            h.tick()
+            h.module.draw(surface)
+            val beforeRetire = h.native.draws().size
+            val callbacks = delayed.size
+            retireDuringDraw = true
+            h.module.draw(surface)
+            assertEquals(beforeRetire + 1, h.native.draws().size)
+            assertEquals(callbacks, delayed.size)
+            delayed.last()(tooltip)
+            assertEquals(1, tooltips)
         }
     }
 

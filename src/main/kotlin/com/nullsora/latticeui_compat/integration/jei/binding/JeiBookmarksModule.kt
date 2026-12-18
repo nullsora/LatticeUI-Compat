@@ -27,6 +27,12 @@ class JeiBookmarksModule private constructor(
     private data class Navigation(val snapshot: BookmarkSnapshot, val state: ModuleClientSnapshot, val direction: Int)
     private var navigation: Navigation? = null
 
+    private data class Browsing(val page: Int) : ModuleMinimizedState
+    override fun saveMinimizedState(): ModuleMinimizedState = Browsing(page)
+    override fun restoreMinimizedState(state: ModuleMinimizedState) {
+        if (state is Browsing) page = state.page
+    }
+
     override fun tick(state: ModuleClientSnapshot) {
         val live = context.snapshot() ?: return
         if (closed || !live.contentVisible) { discard(); return }
@@ -38,7 +44,7 @@ class JeiBookmarksModule private constructor(
             is BookmarkState.Waiting -> Component.translatable("screen.latticeui_compat.jei_bookmarks.waiting_detail", state.detail)
             else -> Component.translatable("screen.latticeui_compat.jei_bookmarks.waiting")
         }
-        if (next === snapshot) { clampPage(live); return }
+        if (next === snapshot) { if (next != null) clampPage(live); return }
         if (next != null && next.stamp == failedStamp) return
         discard()
         // Actual content replacement retires the host's old capture. Unchanged ticks and local
@@ -256,33 +262,15 @@ class JeiBookmarksModule private constructor(
         if (context.snapshot() != state) return
         surface.chrome(view)
         val current = snapshot ?: return
-        fun currentDrawing() = bookmarks.isCurrent(current) && !closed && serial == frameSerial && context.snapshot() == state &&
-            snapshot === current
-        for (cell in view.cells) {
-            if (!currentDrawing()) return
-            when (val call = surface.entry(current, cell)) {
-                is EntryCallResult.Completed -> Unit
-                is EntryCallResult.Failed -> { block(current, call.detail); return }
-                EntryCallResult.Stale -> { discard(); return }
-            }
-        }
-        if (press?.dragging == true || !currentDrawing()) return
-        val pointer = surface.pointer?.takeIf { state.mode == LayoutMode.USE } ?: return
-        val cell = view.cells.firstOrNull { it.contains(pointer.x, pointer.y) } ?: return
-        surface.highlight(cell)
-        val x = surface.screenMouseX
-        val y = surface.screenMouseY
-        var used = false
-        surface.tooltip { tooltip ->
-            if (!used && currentDrawing()) {
-                used = true
-                when (val call = tooltip.entry(current, cell.entry, x, y)) {
-                    is EntryCallResult.Failed -> block(current, call.detail)
-                    EntryCallResult.Stale -> discard()
-                    else -> Unit
-                }
-            }
-        }
+        fun currentDrawing() = !closed && snapshot === current && bookmarks.isCurrent(current) &&
+            serial == frameSerial && context.snapshot() == state
+        surface.drawGrid(view.cells, ::currentDrawing,
+            hovered = { cell, pointer -> cell.contains(pointer.x, pointer.y) },
+            draw = { surface.entry(current, it) },
+            drawTooltip = { tooltip, cell, x, y -> tooltip.entry(current, cell.entry, x, y) },
+            stale = { if (snapshot === current) discard() },
+            failed = { if (snapshot === current) block(current, it) },
+            allowHover = { press?.dragging != true })
     }
 
     private fun validPress(held: Press, state: ModuleClientSnapshot): Boolean = bookmarks.isCurrent(held.snapshot) && !closed && snapshot === held.snapshot && samePresentation(held.state, state)

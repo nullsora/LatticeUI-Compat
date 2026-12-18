@@ -15,8 +15,10 @@ import org.lwjgl.glfw.GLFW
 /** No resource is projected as an inventory cell. Search and order are per display;
  * even a click predating a delta refers to its original server key, never its list index. */
 internal class BdBrowser(private val send: (BdOperation, Int, Long) -> Unit) {
-    private enum class Filter { ALL, ITEMS, FLUIDS, FE }
-    private enum class Order(val descending: Boolean) { COUNT(true), NAME(false), MOD(false), RECENT(true) }
+    enum class Filter { ALL, ITEMS, FLUIDS, FE }
+    enum class Order(val descending: Boolean) { COUNT(true), NAME(false), MOD(false), RECENT(true) }
+    data class Browsing(val query: String, val filter: Filter, val order: Order, val reverse: Boolean,
+                        val amount: String, val top: Int)
     private enum class Field { SEARCH, AMOUNT }
     private val entries = linkedMapOf<Int, BdEntry>()
     private var ordered = emptyList<BdEntry>()
@@ -28,27 +30,41 @@ internal class BdBrowser(private val send: (BdOperation, Int, Long) -> Unit) {
     private var field: Field? = null
     private var amount = ""
     private var top = 0
+    private var restoringTop = false
     private val amountLimit get() = amount.toLongOrNull() ?: Long.MAX_VALUE
     private var cachedLayout: BdBrowserLayout? = null
     private fun layout(state: ModuleClientSnapshot) =
         cachedLayout?.takeIf { it.width == state.width && it.height == state.height }
             ?: BdBrowserLayout(state.width, state.height).also { cachedLayout = it }
 
-    fun reset() {
-        top = 0
+    fun browsing() = Browsing(query, filter, order, reverse, amount, top)
+
+    fun reset(saved: Browsing? = null) {
+        field = null
+        top = saved?.top ?: 0
+        restoringTop = top > 0
+        if (saved != null) {
+            query = saved.query
+            filter = saved.filter
+            order = saved.order
+            reverse = saved.reverse
+            amount = saved.amount
+        }
         entries.clear()
         ordered = emptyList()
         dirty = false
     }
 
-    fun update(changes: List<BdEntry>) {
+    fun update(changes: List<BdEntry>, more: Boolean) {
         for (entry in changes) {
             if (entry.amount <= 0) entries.remove(entry.handle) else entries[entry.handle] = entry
         }
+        if (!more) restoringTop = false
         dirty = true
     }
 
     private fun refresh() {
+        restoringTop = false
         top = 0
         dirty = true
     }
@@ -77,7 +93,8 @@ internal class BdBrowser(private val send: (BdOperation, Int, Long) -> Unit) {
             }.sortedWith(if (reverse) comparator.reversed() else comparator)
             dirty = false
         }
-        top = top.coerceIn(0, layout(state).lastRow(ordered.size))
+        // firstIndex clamps the rows actually displayed during a partial initial rescan.
+        if (!restoringTop) top = top.coerceIn(0, layout(state).lastRow(ordered.size))
     }
 
     private val buttons = listOf(BdOperation.PUT_MAIN, BdOperation.PUT_HOTBAR, BdOperation.PUT_SAME, BdOperation.DRAIN)
@@ -136,6 +153,7 @@ internal class BdBrowser(private val send: (BdOperation, Int, Long) -> Unit) {
                 GLFW.GLFW_KEY_ESCAPE, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> field = null
             }
             is ModuleInput.Scrolled -> {
+                restoringTop = false
                 val direction = if (event.scrollY > 0) -1 else 1
                 val last = layout(state).lastRow(ordered.size)
                 top = (top.coerceAtMost(last) + direction).coerceIn(0, last)

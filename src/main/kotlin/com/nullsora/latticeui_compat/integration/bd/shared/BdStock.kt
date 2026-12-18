@@ -11,7 +11,8 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent
 internal data class BdEntry(val handle: Int, val key: IStackKey<*>, val amount: Long, val changed: Long)
 
 /** Display-only, ordered deltas; only the host command queue can move actual stock. */
-internal data class BdStock(val generation: Long, val revoked: Boolean, val entries: List<BdEntry>) : CustomPacketPayload {
+internal data class BdStock(val generation: Long, val revoked: Boolean, val entries: List<BdEntry>,
+                            val more: Boolean = false) : CustomPacketPayload {
     override fun type() = TYPE
 
     companion object {
@@ -21,6 +22,7 @@ internal data class BdStock(val generation: Long, val revoked: Boolean, val entr
             override fun encode(buf: RegistryFriendlyByteBuf, value: BdStock) {
                 buf.writeLong(value.generation)
                 buf.writeBoolean(value.revoked)
+                buf.writeBoolean(value.more)
                 buf.writeVarInt(value.entries.size)
                 for (entry in value.entries) {
                     buf.writeVarInt(entry.handle)
@@ -33,9 +35,10 @@ internal data class BdStock(val generation: Long, val revoked: Boolean, val entr
             override fun decode(buf: RegistryFriendlyByteBuf): BdStock {
                 val generation = buf.readLong()
                 val revoked = buf.readBoolean()
+                val more = buf.readBoolean()
                 return BdStock(generation, revoked, List(buf.readVarInt().also { require(it in 0..LIMIT) }) {
                     BdEntry(buf.readVarInt(), IStackKey.STREAM_CODEC.decode(buf), buf.readVarLong(), buf.readLong())
-                })
+                }, more)
             }
         }
         var receive: (BdStock) -> Unit = {}
@@ -56,7 +59,7 @@ internal data class BdUnsubscribe(val view: Long) : CustomPacketPayload {
 }
 
 internal fun registerBdStock(event: RegisterPayloadHandlersEvent, release: (ServerPlayer, Long) -> Unit) {
-    val registrar = event.registrar("1").optional()
+    val registrar = event.registrar("2").optional()
     registrar.playToClient(BdStock.TYPE, BdStock.CODEC) { stock, _ -> BdStock.receive(stock) }
     registrar.playToServer(BdUnsubscribe.TYPE, BdUnsubscribe.CODEC) { request, ctx ->
         release(ctx.player() as ServerPlayer, request.view)

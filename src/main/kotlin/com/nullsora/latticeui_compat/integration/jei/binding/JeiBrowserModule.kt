@@ -14,6 +14,7 @@ import com.nullsora.latticeui.api.client.ModuleFocusRequest
 import com.nullsora.latticeui.api.client.ModuleInput
 import com.nullsora.latticeui.api.client.ModuleInputReply
 import com.nullsora.latticeui.api.client.ModuleInvalidation
+import com.nullsora.latticeui.api.client.ModuleMinimizedState
 import com.nullsora.latticeui.api.client.ModulePointer
 import com.nullsora.latticeui.api.client.ModuleRenderFrame
 import com.nullsora.latticeui.api.client.PageOpenResult
@@ -64,6 +65,21 @@ class JeiBrowserModule private constructor(
     private data class ClearPress(val button: Int, val state: ModuleClientSnapshot)
     private var clearPress: ClearPress? = null
     private var invalidateOnTextFocus = false
+
+    private data class Browsing(val query: String, val page: Int, val revision: Long) : ModuleMinimizedState
+
+    override fun saveMinimizedState(): ModuleMinimizedState? = committed?.let { Browsing(draft, page, it.revision) }
+
+    override fun restoreMinimizedState(state: ModuleMinimizedState) {
+        val saved = state as? Browsing ?: return
+        val settings = context.snapshot()?.settings ?: return
+        if (settings.revision != saved.revision) return
+        readSettings(settings)
+        draft = saved.query
+        caret = draft.length
+        anchor = caret
+        page = saved.page
+    }
 
     override fun tick(state: ModuleClientSnapshot) {
         if (closed) return
@@ -123,46 +139,25 @@ class JeiBrowserModule private constructor(
             lastQueryTick != state.clientTick || surface.state.clientTick != state.clientTick ||
               surface.state.width != state.width || surface.state.height != state.height || surface.state.variantId != state.variantId || !queries.isCurrent(ready)) return
         fun currentDrawing(): Boolean {
+            if (closed || serial != frameSerial || result !== ready || !queries.isCurrent(ready)) return false
             val live = context.snapshot() ?: return false
             return !closed && serial == frameSerial && result === ready && live.contentVisible && live.mode == state.mode &&
                 live.width == state.width && live.height == state.height && live.variantId == state.variantId &&
                 live.contentRevision == state.contentRevision && live.settings.revision == state.settings.revision &&
-                live.clientTick == state.clientTick && queries.isCurrent(ready)
+                live.clientTick == state.clientTick
         }
-        for (cell in presentation.cells) {
-            if (!currentDrawing()) return
-            when (val call = surface.ingredient(ready, cell)) {
-                is EntryCallResult.Completed -> Unit
-                is EntryCallResult.Failed -> {
-                    block(ready, "Renderer failed: ${call.detail}")
-                    if (visibleInSameMode()) {
-                        val errorView = view()
-                        if (visibleInSameMode()) surface.chrome(errorView)
-                    }
-                    return
+        surface.drawGrid(presentation.cells, ::currentDrawing, ::contains,
+            draw = { surface.ingredient(ready, it) },
+            drawTooltip = { tooltip, cell, x, y -> tooltip.ingredient(ready, cell.index, x, y) },
+            stale = { if (result === ready) discardResult() },
+            failed = { detail ->
+                if (result === ready && visibleInSameMode()) {
+                    block(ready, "Renderer failed: $detail")
+                    val errorView = view()
+                    if (visibleInSameMode()) surface.chrome(errorView)
                 }
-                EntryCallResult.Stale -> { discardResult(); return }
-            }
-        }
-        val pointer = surface.pointer?.takeIf { state.mode == LayoutMode.USE } ?: return
-        val hovered = presentation.cells.firstOrNull { contains(it, pointer) } ?: return
-        if (!currentDrawing()) return
-        surface.highlight(hovered)
-        val screenX = surface.screenMouseX
-        val screenY = surface.screenMouseY
-        var used = false
-        surface.tooltip { tooltip ->
-            if (!used) {
-                used = true
-                if (currentDrawing()) {
-                    when (val call = tooltip.ingredient(ready, hovered.index, screenX, screenY)) {
-                        is EntryCallResult.Failed -> block(ready, "Tooltip failed: ${call.detail}")
-                        EntryCallResult.Stale -> discardResult()
-                        else -> Unit
-                    }
-                }
-            }
-        }
+            },
+            tooltipFailed = { if (result === ready) block(ready, "Tooltip failed: $it") })
     }
 
     fun view(): JeiBrowserView {
@@ -185,7 +180,8 @@ class JeiBrowserModule private constructor(
             is QueryResult.Ready -> if (!queries.isCurrent(current)) "Waiting for current JEI query tick" else if (state != null && capacity(state) == 0) "${nativeWidth}x${nativeHeight} native (+${ICON_SPACING}px spacing): resize for a complete ingredient cell" else if (current.entries.isEmpty()) "No results" else null
             null -> "Waiting for current query tick"
         }
-        return JeiBrowserView(draft, caret, anchor, textFocused, saveError, notice, page, state?.let(::pageCount) ?: 1, cells, textStart,
+        val pages = state?.let(::pageCount) ?: 1
+        return JeiBrowserView(draft, caret, anchor, textFocused, saveError, notice, page.coerceIn(0, pages - 1), pages, cells, textStart,
             draft != committed?.settings?.get(CompatModuleDefinitions.jeiQuery) || saveError != null, layout, navigationPress?.direction,
             noResults = currentResult && ready.entries.isEmpty())
     }
@@ -580,6 +576,8 @@ class JeiBrowserModule private constructor(
     }
 
     private fun clampPage(state: ModuleClientSnapshot) {
+        // Missing measurements during restore/refresh are not a one-page catalogue.
+        if (dimensionsFor == null || dimensionsFor !== result) return
         page = page.coerceIn(0, pageCount(state) - 1)
     }
 

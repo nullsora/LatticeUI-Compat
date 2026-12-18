@@ -74,6 +74,7 @@
   "screen.latticeui_compat.jei.fill.unchanged": "合成格未变化",
   "screen.latticeui_compat.jei.fill.stale": "填入条件已变化，请重试。",
   "screen.latticeui_compat.jei.fill.unavailable": "没有就绪且匹配的合成格。",
+  "screen.latticeui_compat.jei.fill.restore": "请先还原匹配的合成格；BD 合成还需选择网络。",
   "screen.latticeui_compat.jei.fill.rejected": "填入请求被拒绝，请重试。",
   "screen.latticeui_compat.jei.fill.uncertain": "结果未确认，请先检查合成格再重试。",
   "screen.latticeui_compat.jei.fill.close": "关闭",
