@@ -1,9 +1,19 @@
 # LatticeUI 兼容附属：首批真实接入与本体 P5 联动
 
 Status: ready-for-agent
-Version: 0.2
+Version: 0.3
 Scope: 长期兼容附属的首批范围，与本体 20–22 同步开发验证
-Updated: 2026-11-16
+Updated: 2026-12-24
+
+## 2026-12-24：窗口与原生界面
+
+按[窗口规格](../../../latticeui-1.21.1/.scratch/module-windows/spec.md)和 [ADR 0013](../../../docs/adr/0013-overlapping-module-windows.md)，公共层仅在自动选位时参考原生界面的建议避让区。玩家可手动覆盖原生界面。JEI 读取稳定占用，窗口激活、悬浮标题、饰品槽和升级栏临时展开均不推动侧栏。饰品槽和升级栏跟随所属窗口，前窗占位内的透明像素也拦截输入。旧手动保护规则仅留作历史记录。
+
+## 2026-12-18：首版收尾范围
+
+附属 11、12 已并入[本体 22](../../../latticeui-1.21.1/.scratch/latticeui-core/issues/22-extension-regions-complete-example.md)。只在主票维护四组装载、实机验收、候选包哈希与指南。仅承诺当前固定版本中实测通过的功能，历史候选版本不自动纳入。完整组合以实际成品 JAR 验证专服及两名玩家；缺少用户实机确认时保持开放。
+
+首版以本体的原生和手动保护区域、向 JEI 发布的稳定占用为基础。浮动任务栏、Curios 展开区和精妙背包升级栏在覆盖处优先响应输入与提示，不推动 JEI 侧栏。第三方向本体补报原界面保护区域的接口由真实需求决定；组合中发现无法处理的冲突，回到主票解决。主动最小化与空间收起按 [ADR 0012](../../../docs/adr/0012-host-taskbar-and-module-minimization.md) 区分。以下早期计划及预检记录保留当时背景。
 
 ## 2026-11-16：新增范围及编排确认（未实施）
 
@@ -149,7 +159,7 @@ Updated: 2026-11-16
 ### 所属与协作
 
 - 附属是同级独立工程／仓库的目标形态，当前仅建规划目录，等待用户模板；不预先创建源码、构建配置、Git 或远端。
-- 本体拥有通用注册、布局／输入、动态库存、来源生命周期、填充协调和范围声明；JEI、Curios、SB、BD 的具体类型与版本知识只在附属 Adapter。
+- 本体拥有通用注册、布局／输入、动态库存、来源生命周期、填充协调、保护区域和对外占用发布；JEI、Curios、SB、BD 的具体类型与版本知识只在附属 Adapter。
 - 实际适配与本体候选 Interface 共同开发。20 交付显示／设置／命令，21 交付动态库存／生命周期／填充，22 交付范围与组合收口，各自有真实证据门槛。
 - 正式依赖只列确需前票结案的条件；消费当前里程碑候选接口不写成必须等该里程碑 completed，避免互相结案死锁。
 - 开发阶段允许契约／格式按当前规格演进，不承诺旧格式迁移或长期二进制兼容；支持列表以实际组合记录为准。
@@ -275,11 +285,11 @@ JEI 窄桥应从浏览模块外部行为验证查询与原生状态隔离；必�
 
 本体：[20](../../../latticeui-1.21.1/.scratch/latticeui-core/issues/20-extension-display-actions.md) → [21](../../../latticeui-1.21.1/.scratch/latticeui-core/issues/21-extension-inventory-lifecycle.md) → [22](../../../latticeui-1.21.1/.scratch/latticeui-core/issues/22-extension-regions-complete-example.md)。
 
-2026-10-21 按 to-tickets 将 04、05 合并为一条完整 Curios 纵向切片，保留 05 为主票、04 为合并说明；当前为 **11 张活跃任务＋1 份历史记录**，其他编号不重排。05 的唯一硬前置为 01，所需本体候选 Interface 与切片共同开发，不以 20／21 先结案为启动条件，也不修改本体父票。
+附属 01–03、05–10、13–14 已结案。04 合并到 05，11、12 合并到本体 22，原编号保留。当前进度见[跨仓队列](../../../latticeui-1.21.1/.scratch/latticeui-core/queue.md)。
 
 | 附属票 | 范围 | 联动 |
 | --- | --- | --- |
-| [01](issues/01-template-and-version-preflight.md) | 用户模板、工程与发行预检 | 前置，当前等模板 |
+| [01](issues/01-template-and-version-preflight.md) | 用户模板、工程与发行预检 | 工程前置 |
 | [02](issues/02-jei-independent-query.md) | 私有查询桥与候选版本 | 20 |
 | [03](issues/03-jei-browser.md) | 多实例浏览／搜索／配方入口 | 20 |
 | [04](issues/04-curios-display-controls.md) | 已合并到 05，仅保留历史链接，不是活跃任务 | — |
@@ -289,7 +299,9 @@ JEI 窄桥应从浏览模块外部行为验证查询与原生状态隔离；必�
 | [08](issues/08-bd-network-storage.md) | 多网络与完整存储工作区 | 21 |
 | [09](issues/09-recipe-targets-and-jei-action.md) | 独立合成、双目标／扩展验证、JEI 动作 | 21 |
 | [10](issues/10-automatic-material-sources.md) | 跨模块供料／持续补料 | 21 |
-| [11](issues/11-protected-regions-and-coexistence.md) | 保护范围与真实组合 | 22 |
-| [12](issues/12-first-batch-verification-and-guide.md) | 版本、人工矩阵与开发说明 | 22 |
+| [11](issues/11-protected-regions-and-coexistence.md) | 保护与真实组合，已合并 | 22 |
+| [12](issues/12-first-batch-verification-and-guide.md) | 版本、人工矩阵与开发说明，已合并 | 22 |
+| [13](issues/13-jei-host-visibility-and-bookmarks.md) | JEI 分宿主显隐与书签 | 22 组合验收 |
+| [14](issues/14-backpack-scrollable-tabs.md) | 精妙背包滚动与标签 | 22 组合验收 |
 
 共享[术语](../../../CONTEXT.md)、[ADR 0006](../../../docs/adr/0006-independent-carried-slots-and-managed-authority.md)、[ADR 0008](../../../docs/adr/0008-generic-recipe-fill-and-jei-entry.md)、[本体总规格](../../../latticeui-1.21.1/.scratch/latticeui-core/spec.md)。本目录按[本地 tracker](../../../docs/agents/issue-tracker.md)发布；`ready-for-agent` 不是完成标记。模板接收后先读其现有说明，合并而不覆盖用户工作。
