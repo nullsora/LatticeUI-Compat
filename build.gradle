@@ -293,10 +293,20 @@ tasks.withType(ProcessResources).configureEach {
     }
 }
 
+tasks.named('jar', Jar) {
+    metaInf { from 'LICENSE', 'TEMPLATE_LICENSE.txt' }
+}
+
 publishing {
     publications {
         register('mavenJava', MavenPublication) {
             from components.java
+            pom.licenses {
+                license {
+                    name = mod_license
+                    url = 'https://opensource.org/license/mit/'
+                }
+            }
         }
     }
     repositories {
