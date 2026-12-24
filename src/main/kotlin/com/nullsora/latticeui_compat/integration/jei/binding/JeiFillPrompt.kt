@@ -36,7 +36,7 @@ internal class JeiFillPrompt(
         session.tick(ready && !(hasBd && BdViews.restoring(screen))) {
             buildList {
                 fun capture(label: String, commands: RecipeFillCommands, valid: () -> Boolean) {
-                    val action = ClientRecipeFill.capture(screen, commands, recipe, amount, valid) ?: return
+                    val action = ClientRecipeFill.capture(screen, commands, recipe, amount, session.selection(valid)) ?: return
                     add(FillCandidate(label, { action.availability() == CommandAvailability.Available }, action::preview, action::fill))
                 }
                 if (fitsInventory) capture("inventory", RecipeFillCommands.INVENTORY, current)

@@ -10,6 +10,9 @@ import com.nullsora.latticeui.api.client.inventory.ModuleInventoryStatus
 import com.nullsora.latticeui.api.client.inventory.ModuleSlotPlacement
 import com.nullsora.latticeui.api.commands.*
 import com.nullsora.latticeui.api.commands.recipe.*
+import com.nullsora.latticeui.client.extensions.settings.settingsPort
+import com.nullsora.latticeui.client.session.scope.LayoutEnvironment
+import com.nullsora.latticeui.client.storage.layout.LayoutStore
 import com.nullsora.latticeui.layout.LayoutMode
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import com.nullsora.latticeui_compat.integration.bd.client.*
@@ -18,7 +21,10 @@ import dev.compixel.ui.theme.Schemes
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import java.util.UUID
 
 class JeiStorageReturnTest {
@@ -71,7 +77,67 @@ class JeiStorageReturnTest {
                 }
             }
         }
-        fun module() = BdModule(context, screen, player, BdTheme { Schemes.Empty }) { unsubscribed += it }
+        fun module(client: ModuleClientContext = context) =
+            BdModule(client, screen, player, BdTheme { Schemes.Empty }) { unsubscribed += it }
+    }
+
+    @Test fun `covering BD keeps the view but temporarily hiding it retires the subscription and revalidates on return`(
+        @TempDir directory: Path,
+    ) {
+        val definitions = ModuleRegistry.Builder(includeBuiltIns = false).apply {
+            register(CompatModuleDefinitions.bdStorage)
+            register(CompatModuleDefinitions.jeiBrowser)
+        }.freeze()
+        for (kind in LayoutKind.entries) with(Storage()) {
+            val store = LayoutStore(directory.resolve(kind.fileId), registry = definitions)
+            val layout = store.open(LayoutEnvironment.singleplayer(directory), kind)
+            try {
+                layout.resize(1400, 900)
+                fun add(type: String) = requireNotNull(layout.addModule(requireNotNull(definitions.find(type)))).instanceId
+                val storage = add(BD_STORAGE)
+                val front = add(CompatModuleDefinitions.jeiBrowser.id)
+                assertTrue(layout.restoreModuleAt(storage, 180.0, 180.0))
+                assertTrue(layout.restoreModuleAt(front, 162.0, 162.0))
+                layout.setMode(LayoutMode.EDIT)
+                assertTrue(layout.resizeModule(front, 252, 216))
+                layout.setMode(LayoutMode.USE)
+                assertTrue(layout.restoreModuleAt(front, 162.0, 162.0))
+                assertTrue(store.saveEdit(layout))
+                assertTrue(requireNotNull(store.settingsPort(layout, storage)).submit(0, 1, mapOf("network" to local))
+                    is SettingsCommitResult.Applied)
+                val clients = ClientModuleRegistry.Builder(definitions).apply {
+                    register(CompatModuleDefinitions.jeiBrowser.id, ClientModuleFactory {
+                        object : ClientModule { override fun render(frame: ModuleRenderFrame) = Unit }
+                    })
+                    register(BD_STORAGE, ClientModuleFactory { supplied ->
+                        // Only network I/O is substituted; retirement and recreation belong to the real host.
+                        module(object : ModuleClientContext by supplied {
+                            override val commands = context.commands
+                            override val inventory = context.inventory
+                        })
+                    }, cursorOnly = true)
+                }.freeze()
+                warm = true
+                RealClientHost(layout, kind, definitions, clients, store).use { host ->
+                    host.tick(1)
+                    reply()
+                    assertTrue(layout.activateWindow(storage))
+                    assertTrue(layout.setWindowPinned(front, true))
+                    host.tick(2)
+                    assertEquals(listOf("42"), selections)
+                    assertTrue(unsubscribed.isEmpty())
+                    layout.toggleWindowsHidden()
+                    host.tick(3)
+                    assertEquals(views, unsubscribed)
+                    assertTrue(layout.activateWindow(storage))
+                    host.tick(4)
+                    assertEquals(listOf("42", "42"), selections)
+                    assertEquals(2, views.distinct().size)
+                    reply()
+                }
+                assertEquals(views, unsubscribed)
+            } finally { layout.close() }
+        }
     }
 
     @Test fun `held cursor defers a new network preference through minimization until reauthorized and writable`() = with(Storage()) {

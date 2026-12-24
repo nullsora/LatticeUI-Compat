@@ -297,6 +297,44 @@ object SophisticatedBackpackGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = BATCH)
+    fun nativeBackpackReturnRevalidatesAllCarriedSources(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            for (overlay in listOf(false, true)) {
+                val player = players.create()
+                if (overlay) useChest(player)
+                player.inventory.setItem(9, ItemStack(ModItems.BACKPACK.get()))
+                player.inventory.setItem(10, ItemStack(Items.ENDER_CHEST))
+                player.inventory.setItem(11, ItemStack(Items.SHULKER_BOX))
+                player.inventory.setItem(12, ItemStack(Items.SHULKER_BOX))
+                val host = DynamicInventoryTestHost(player)
+                val pack = host.openReady(main(9))
+                val grants = listOf(pack) + (10..12).map { index ->
+                    host.open(main(index)).also { expect(it.status == 0 && host.ready(it), "open sibling $index") }
+                }
+                host.command(BackpackCommands.OPEN, BackpackPage(pack.token, host.stock(pack).generation))
+                expect(player.containerMenu is BackpackContainer, "a real native backpack replaces the host")
+                // The retiring screen sends these only after the server has switched menus.
+                grants.forEach { host.close(it, restore = true) }
+                host.retire()
+                player.inventory.setItem(12, ItemStack(Items.SHULKER_BOX))
+                player.closeContainer()
+                if (overlay) useChest(player)
+                val next = DynamicInventoryTestHost(player)
+                val saved = next.restore()
+                val restored = saved.results.filter { it.status == 0 }
+                expect(restored.map { it.source }.toSet() == setOf(main(9), main(10), main(11)) &&
+                    restored.none { fresh -> grants.any { it.token == fresh.token } },
+                    "only unchanged sources reopen with fresh grants after native management")
+                expect(next.ready(saved, restored.map { it.token }) && next.stock().banks.size == 3,
+                    "the backpack, ender chest and unchanged shulker all receive stock")
+                next.retire()
+            }
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
     fun upgradeControlsAreBoundToTheirGenerationAndSortingUsesNativeStock(helper: GameTestHelper) {
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()

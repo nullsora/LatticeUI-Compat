@@ -204,22 +204,15 @@ class JeiBrowserModule private constructor(
             textFocused = event.focus == ModuleFocus.TEXT && event.reason != ModuleFocusChange.CANCELLED
             // A press starts selection before the host confirms requested text focus. Ordinary
             // focus gain must not cancel that same press; loss/cancellation still ends it.
-            if (!textFocused) selecting = false
+            if (event.reason == ModuleFocusChange.CANCELLED) pointerCaptureCancelled()
+            else if (!textFocused) selecting = false
             if (wasTextFocused && !textFocused && event.reason == ModuleFocusChange.ORDINARY) commitDraft()
             // The host has already installed TEXT before this notification. Invalidating here
             // cannot revoke the input window before it accepts the clear action's focus reply.
             if (notifyClear) changed()
             return ModuleInputReply()
         }
-        if (event is ModuleInput.PointerPressed) {
-            // A higher surface may have retired an unfocused capture and consumed its release
-            // without notifying this provider. A newly dispatched press starts a new gesture;
-            // none of its later releases may complete an intent left by the previous one.
-            clearPress = null
-            navigationPress = null
-            selecting = false
-            invalidateOnTextFocus = false
-        }
+        if (event is ModuleInput.PointerPressed) pointerCaptureCancelled()
         val plan = layout(live) ?: return ModuleInputReply()
         if (event is ModuleInput.PointerReleased && clearPress?.button == event.button) {
             val pressed = requireNotNull(clearPress)
@@ -556,12 +549,18 @@ class JeiBrowserModule private constructor(
         try { context.invalidateContent() } finally { ownInvalidation = false }
     }
 
-    override fun invalidated(reason: ModuleInvalidation) {
-        frameSerial++
+    // Releasing over a covered part of the same button cancels the capture without
+    // a release event. Retire the pressed artwork, not the materialized query.
+    override fun pointerCaptureCancelled() {
         selecting = false
         navigationPress = null
         clearPress = null
         invalidateOnTextFocus = false
+    }
+
+    override fun invalidated(reason: ModuleInvalidation) {
+        frameSerial++
+        pointerCaptureCancelled()
         if (reason == ModuleInvalidation.RETIRED) { close(); return }
         val visibleModeChange = reason == ModuleInvalidation.MODE_CHANGED && context.snapshot()?.contentVisible == true
         if (!ownInvalidation && !visibleModeChange && !nativePage.retainsSnapshot(reason)) discardResult()
@@ -625,10 +624,7 @@ class JeiBrowserModule private constructor(
     override fun close() {
         closed = true
         frameSerial++
-        selecting = false
-        navigationPress = null
-        clearPress = null
-        invalidateOnTextFocus = false
+        pointerCaptureCancelled()
         lastRuntimeGeneration = null
         discardResult()
         committed = null

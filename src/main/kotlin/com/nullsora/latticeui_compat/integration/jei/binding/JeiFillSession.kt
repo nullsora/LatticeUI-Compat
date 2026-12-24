@@ -31,6 +31,10 @@ internal class JeiFillSession {
     val finished get() = stage is FillStage.Done || stage is FillStage.Failure
     private var ticks = 0
 
+    // Core checks this before settling focus, ahead of our result callback. A timed-out
+    // prompt no longer owns the target even if the same grid and network are still live.
+    fun selection(valid: () -> Boolean): () -> Boolean = { !finished && valid() }
+
     fun tick(ready: Boolean, candidates: () -> List<FillCandidate>) {
         when (val current = stage) {
             FillStage.Returning -> {

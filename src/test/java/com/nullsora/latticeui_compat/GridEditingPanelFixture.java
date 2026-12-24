@@ -54,25 +54,42 @@ public final class GridEditingPanelFixture implements AutoCloseable {
             layout::resetToDefaultLayout, System::currentTimeMillis, () -> null, Collections::emptyList,
             () -> new LayoutTransferResult.Failed(LayoutTransferFailure.NO_SESSION),
             ignored -> new LayoutTransferResult.Failed(LayoutTransferFailure.NO_SESSION), ignored -> false,
-            (id, hidden) -> false, null, null, Component.empty(), () -> true, () -> Unit.INSTANCE,
+            (id, hidden) -> false, null, () -> true, () -> Unit.INSTANCE,
              (text, width) -> 96, save, () -> font, Collections::emptyMap, layout::getModuleTypes, ignored -> true,
              null, ignored -> 0, ignored -> false, layout::addModule,
              ignored -> { throw new AssertionError("The in-place editor does not plan module additions"); }, null,
              () -> true, ignored -> Unit.INSTANCE);
     }
 
-    public void select(ModuleView target) {
+    private ModuleTitle revealTitle(ModuleView target) {
         panel.syncGeometry(WIDTH, HEIGHT);
         UiRect content = Objects.requireNonNull(target.getContentBounds());
         UiRect viewport = new UiRect(0.0, 0.0, WIDTH, HEIGHT);
         var titles = ModuleTitleBars.INSTANCE.project(layout.getVisibleModuleViews(), viewport, List.of(),
-            content.getLeft() + 2, content.getTop() + 2, true, null, null, null, null);
+            content.getLeft() + 2, content.getTop() + 2, true, null, null, null, null, null);
         ModuleTitle reveal = titles.getTitles().stream().filter(title -> title.getInstanceId().equals(target.getInstanceId()))
             .findFirst().orElseThrow();
         double x = reveal.getBounds().getLeft() + 2;
         double y = reveal.getBounds().getTop() + 2;
-        ModuleTitle title = Objects.requireNonNull(ModuleTitleBars.INSTANCE.project(layout.getVisibleModuleViews(), viewport,
-            List.of(), x, y, true, null, null, titles.getHover(), null).titleAt(x, y));
+        return Objects.requireNonNull(ModuleTitleBars.INSTANCE.project(layout.getVisibleModuleViews(), viewport,
+            List.of(), x, y, true, null, null, titles.getHover(), null, null).titleAt(x, y));
+    }
+
+    public void drag(ModuleView target, double dx, double dy, Runnable preview) {
+        ModuleTitle title = revealTitle(target);
+        double x = title.getBounds().getLeft() + 2;
+        double y = title.getBounds().getTop() + 2;
+        int left = GLFW.GLFW_MOUSE_BUTTON_LEFT;
+        assertTrue(panel.pressTitle(title, x, y, left));
+        assertTrue(panel.mouseDragged(x + dx, y + dy, left));
+        preview.run();
+        assertTrue(panel.mouseReleased(x + dx, y + dy, left, null));
+    }
+
+    public void select(ModuleView target) {
+        ModuleTitle title = revealTitle(target);
+        double x = title.getBounds().getLeft() + 2;
+        double y = title.getBounds().getTop() + 2;
         int right = GLFW.GLFW_MOUSE_BUTTON_RIGHT;
         assertTrue(panel.pressTitle(title, x, y, right));
         assertTrue(panel.mouseReleased(x, y, right, title));

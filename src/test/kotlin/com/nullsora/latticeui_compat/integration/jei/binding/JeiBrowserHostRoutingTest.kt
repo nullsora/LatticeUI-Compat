@@ -27,6 +27,66 @@ class JeiBrowserHostRoutingTest {
     @TempDir lateinit var directory: Path
 
     @TestFactory
+    fun `a pinned window blocks only the covered part of a JEI button and its catalogue`() = LayoutKind.entries.map { kind ->
+        DynamicTest.dynamicTest(kind.name) {
+            Harness(directory.resolve("overlap-${kind.fileId}"), kind, variant = "roomy_top", count = 100).use { h ->
+                val layout = h.session
+                val front = requireNotNull(layout.addModule(h.definitions.types.single())).instanceId
+                assertTrue(layout.restoreModuleAt(h.id, 180.0, 180.0))
+                val back = requireNotNull(layout.visibleModuleView(h.id)?.contentBounds)
+                assertTrue(layout.restoreModuleAt(front, back.right - 9, back.top))
+                assertTrue(layout.setWindowPinned(front, true))
+                assertTrue(layout.activateWindow(h.id))
+                h.tick()
+                val plan = requireNotNull(h.browser.view().layout)
+                val next = requireNotNull(plan.next)
+                val exposed = next.x + 2.0
+                val covered = next.right - 2.0
+                val y = next.center().y
+                for (focused in listOf(false, true)) {
+                    if (focused) {
+                        val search = plan.search.center()
+                        assertTrue(h.press(search.x, search.y, 0))
+                        assertTrue(h.release(search.x, search.y, 0))
+                        assertEquals(ModuleFocus.TEXT, h.snapshot().focus)
+                    }
+                    assertTrue(h.press(exposed, y, 0))
+                    assertEquals(1, h.browser.view().navigationPressed)
+                    assertTrue(h.release(covered, y, 0))
+                    assertNull(h.browser.view().navigationPressed, "A cancelled capture must release the pressed artwork")
+                    assertEquals(0, h.browser.view().page)
+                    assertTrue(h.browser.view().cells.isNotEmpty(), "Cancellation must not discard the current query")
+                }
+                assertTrue(h.press(exposed, y, 0))
+                assertTrue(h.release(exposed, y, 0))
+                assertEquals(1, h.browser.view().page)
+
+                val old = h.context
+                val previous = h.queries.latest
+                assertTrue(layout.restoreModuleAt(front, back.left, back.top))
+                assertTrue(layout.activateWindow(h.id))
+                h.tick()
+                assertSame(old, h.context)
+                assertNotSame(previous, h.queries.latest, "Full occlusion does not stop per-tick JEI queries")
+                val cell = h.browser.view().cells.first()
+                val x = cell.x + 4.0
+                val row = cell.y + 4.0
+                val events = h.events.size
+                assertTrue(h.host.scroll(back.left + x, back.top + row, 1.0))
+                assertTrue(h.key(75, 5, x, row))
+                assertEquals(events, h.events.size)
+                assertEquals(1, h.browser.view().page)
+                assertTrue(h.queries.opened.isEmpty())
+                assertEquals(h.id, layout.activeWindowId)
+                assertTrue(layout.minimizeModule(front))
+                h.tick()
+                assertTrue(h.key(75, 5, x, row))
+                assertEquals(listOf(requireNotNull(h.queries.latest).stamp), h.queries.opened)
+            }
+        }
+    }
+
+    @TestFactory
     fun `minimize preserves draft and page without retaining focus or materialized query`() = LayoutKind.entries.map { kind ->
         DynamicTest.dynamicTest(kind.name) {
             Harness(directory.resolve("minimize-${kind.fileId}"), kind, count = 100).use { h ->
@@ -208,6 +268,10 @@ class JeiBrowserHostRoutingTest {
             if (initial.isNotEmpty()) assertTrue(requireNotNull(store.settingsPort(session, id)).submit(0, 1, mapOf("query" to initial)) is SettingsCommitResult.Applied)
             val clients = ClientModuleRegistry.Builder(definitions).apply {
                 register(CompatModuleDefinitions.jeiBrowser.id, ClientModuleFactory { supplied ->
+                    // The front instance deliberately handles nothing, even on its blank pixels.
+                    if (supplied.instanceId != id) return@ClientModuleFactory object : ClientModule {
+                        override fun render(frame: ModuleRenderFrame) = Unit
+                    }
                     context = supplied
                     // External settings seam supplies deterministic failure; snapshot, invalidation,
                     // focus, input window and native-page authorization remain the real Entry's.

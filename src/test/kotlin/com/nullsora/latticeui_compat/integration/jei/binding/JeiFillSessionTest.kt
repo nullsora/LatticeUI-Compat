@@ -161,6 +161,22 @@ class JeiFillSessionTest {
         }
     }
 
+    @Test fun `an expired fill withdraws the core focus guard before a late success on a still expanded grid`() {
+        val session = JeiFillSession()
+        val target = Target("2x2")
+        val selected = session.selection { target.live }
+        session.tick(true) { listOf(target.candidate) }
+        target.previews.single()(CommandFinal.Completed(preview))
+        session.tick(true) { error("the original target is frozen") }
+        assertTrue(selected())
+        repeat(401) { session.tick(false) { error("no fallback target") } }
+        assertEquals(FillStage.Failure("uncertain"), session.stage)
+        assertFalse(selected(), "Core settles focus before invoking the fill callback")
+        target.replies.single()(CommandFinal.Completed(complete))
+        assertEquals(FillStage.Failure("uncertain"), session.stage)
+        assertEquals(1, target.requests.size)
+    }
+
     @Test fun `local rejection and a timed out preview are terminal even if a late response arrives`() {
         val local = JeiFillSession()
         local.tick(true) { listOf(FillCandidate("grid", { true }, {
