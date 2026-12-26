@@ -7,7 +7,7 @@ import com.nullsora.latticeui.api.ModuleDefinition
 import com.nullsora.latticeui.api.client.ClientModuleRegistrationResult
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import com.nullsora.latticeui_compat.LatticeUICompat
-import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions
+import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackVersions
 import com.nullsora.latticeui_compat.integration.backpack.binding.client.BackpackClientIntegration
 import com.nullsora.latticeui_compat.integration.curios.binding.client.CuriosClientIntegration
 import com.nullsora.latticeui_compat.integration.bd.client.BdClient

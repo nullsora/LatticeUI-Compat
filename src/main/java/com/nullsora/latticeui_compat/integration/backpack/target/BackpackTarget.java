@@ -31,6 +31,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
+import static com.nullsora.latticeui_compat.integration.backpack.target.NativeBackpackAccess.MENUS;
+
 public final class BackpackTarget {
     // The fixed SB tiers allow up to 144 base slots and 10 upgrade slots. Allow
     // configured/custom tiers within a bounded allocation before entering SB.
@@ -107,8 +109,8 @@ public final class BackpackTarget {
 
     public static boolean prepare(Player player, Source source, ItemStack stack, BooleanSupplier isCurrent) {
         if (!(player instanceof ServerPlayer serverPlayer) || !isCurrent.getAsBoolean()
-                || !NativeBackpackAccess.isAvailable() || !qualifies(player, source, stack)
-                || NativeBackpackAccess.isClaimed(serverPlayer, contentsUuid(stack))) {
+                || !MENUS.isAvailable() || !qualifies(player, source, stack)
+                || MENUS.isClaimed(serverPlayer, contentsUuid(stack))) {
             return false;
         }
         IBackpackWrapper wrapper = BackpackWrapper.fromStack(stack);
@@ -121,24 +123,24 @@ public final class BackpackTarget {
         if (wrapper.getBackpackContents().isPresent() && !PersistentBackpackState.reconcile(wrapper, player.registryAccess())) {
             return false;
         }
-        if (!isCurrent.getAsBoolean() || !qualifies(player, source, stack) || NativeBackpackAccess.isClaimed(serverPlayer, contentsUuid(stack))) {
+        if (!isCurrent.getAsBoolean() || !qualifies(player, source, stack) || MENUS.isClaimed(serverPlayer, contentsUuid(stack))) {
             return false;
         }
         wrapper.fillWithLoot(player);
-        if (!isCurrent.getAsBoolean() || !qualifies(player, source, stack) || NativeBackpackAccess.isClaimed(serverPlayer, contentsUuid(stack))) {
+        if (!isCurrent.getAsBoolean() || !qualifies(player, source, stack) || MENUS.isClaimed(serverPlayer, contentsUuid(stack))) {
             return false;
         }
         if (!PersistentBackpackState.prepareRules(wrapper, wrapper.getInventoryHandler()) || !isCurrent.getAsBoolean()) {
             return false;
         }
         wrapper.onInit(player.level());
-        return isCurrent.getAsBoolean() && qualifies(player, source, stack) && !NativeBackpackAccess.isClaimed(serverPlayer, contentsUuid(stack))
+        return isCurrent.getAsBoolean() && qualifies(player, source, stack) && !MENUS.isClaimed(serverPlayer, contentsUuid(stack))
                 && wrapper.getContentsUuid().isPresent() && wrapper.getInventoryHandler().getSlots() > 0;
     }
 
     public static @Nullable View resolve(Player player, Source source, ItemStack stack, BooleanSupplier isCurrent) {
         if (!(player instanceof ServerPlayer serverPlayer) || !qualifies(player, source, stack)
-                || !NativeBackpackAccess.isAvailable() || NativeBackpackAccess.isClaimed(serverPlayer, contentsUuid(stack))
+                || !MENUS.isAvailable() || MENUS.isClaimed(serverPlayer, contentsUuid(stack))
                 || !stack.has(ModCoreDataComponents.STORAGE_UUID) || !isCurrent.getAsBoolean()) {
             return null;
         }
@@ -268,7 +270,7 @@ public final class BackpackTarget {
 
         private boolean current() {
             if (!sourceCurrent.getAsBoolean() || !qualifies(player, source, backpack) || wrapper.getBackpack() != backpack
-                    || NativeBackpackAccess.isClaimed(player, structure.contents().uuid())
+                    || MENUS.isClaimed(player, structure.contents().uuid())
                     || BackpackWrapper.fromExistingData(backpack).orElse(null) != wrapper
                     || !structure.contents().uuid().equals(backpack.get(ModCoreDataComponents.STORAGE_UUID))
                     || wrapper.getColumnsTaken() != columnsTaken()

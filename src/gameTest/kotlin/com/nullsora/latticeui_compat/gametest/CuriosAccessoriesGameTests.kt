@@ -96,7 +96,8 @@ object CuriosAccessoriesGameTests {
 
     private fun selectedVersion(): String {
         val version = ModList.get().getModContainerById("curios").orElseThrow().modInfo.version.toString()
-        assert(CuriosVersions.SELECTION.matches(version), "Curios Mixin selection must match runtime $version")
+        assert(CuriosVersions.SELECTION.matches(version) && CuriosVersions.SELECTION.registered(),
+            "Curios Mixin selection and registration must match runtime $version")
         return version
     }
 
@@ -594,6 +595,9 @@ object CuriosAccessoriesGameTests {
             group.cosmeticStacks.setStackInSlot(3, ItemStack(Items.CARROT, 2))
             group.cosmeticStacks.setStackInSlot(0, ItemStack(Items.GOLD_NUGGET))
 
+            val menu = player.containerMenu
+            val cursor = ItemStack(Items.EMERALD, 7)
+            menu.carried = cursor.copy()
             group.stacks.setStackInSlot(0, ItemStack.EMPTY)
             nativeTick.tick(EntityTickEvent.Post(player))
             val functional = view(player)
@@ -605,6 +609,8 @@ object CuriosAccessoriesGameTests {
                 "native modifier removal truncates both true handlers without reviving the old request")
             assertRemoved(player, version, Items.APPLE, apples, 3)
             assertRemoved(player, version, Items.CARROT, carrots, expectedCosmetic)
+            assert(player.containerMenu === menu && ItemStack.matches(menu.carried, cursor),
+                "Curios $version live shrink leaves the unique menu cursor unchanged")
             assert(group.cosmeticStacks.getStackInSlot(0).`is`(Items.GOLD_NUGGET),
                 "Curios $version retains the unaffected cosmetic slot")
         }
@@ -667,6 +673,9 @@ object CuriosAccessoriesGameTests {
             val carrots = owned(player, Items.CARROT)
             val charcoal = owned(player, Items.CHARCOAL)
             val gold = owned(player, Items.GOLD_NUGGET)
+            val menu = player.containerMenu
+            val cursor = ItemStack(Items.EMERALD, 7)
+            menu.carried = cursor.copy()
             CuriosEventHandler().onDatapackSync(OnDatapackSyncEvent(player.server.playerList, player))
             val inventory = CuriosApi.getCuriosInventory(player).orElseThrow()
             val after = view(player)
@@ -679,6 +688,8 @@ object CuriosAccessoriesGameTests {
             assertRemoved(player, version, Items.CARROT, carrots, 2)
             assertRemoved(player, version, Items.CHARCOAL, charcoal, 1)
             assertRemoved(player, version, Items.GOLD_NUGGET, gold, 1)
+            assert(player.containerMenu === menu && ItemStack.matches(menu.carried, cursor),
+                "Curios $version datapack reload leaves the unique menu cursor unchanged")
         }
         helper.succeed()
     }

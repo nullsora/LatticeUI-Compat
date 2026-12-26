@@ -1,6 +1,6 @@
 package com.nullsora.latticeui_compat.integration;
 
-import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions;
+import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackVersions;
 import com.nullsora.latticeui_compat.integration.curios.binding.CuriosVersions;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InventoryVersionsTest {
@@ -61,11 +63,12 @@ class InventoryVersionsTest {
         Files.writeString(sc, "Manifest-Version: 1.0\nImplementation-Version: 1.21.1-1.5.53.2551\n\n");
         assertTrue(BackpackVersions.supports(BackpackVersions.readManifest(sb), BackpackVersions.readManifest(sc)));
         Files.writeString(sc, "Manifest-Version: 1.0\nSpecification-Version: 1.21.1-1.5.53.2551\n\n");
+        assertNull(BackpackVersions.readManifest(sc));
         assertFalse(BackpackVersions.supports(SB_27, BackpackVersions.readManifest(sc)));
         Files.writeString(sc, "Manifest-Version: 1.0\nImplementation-Version: 1.21.1-1.5.53.2551\nbad header\n");
-        assertFalse(BackpackVersions.supports(SB_27, BackpackVersions.readManifest(sc)));
+        assertThrows(IOException.class, () -> BackpackVersions.readManifest(sc));
         Files.delete(sb);
-        assertFalse(BackpackVersions.supports(BackpackVersions.readManifest(sb), SC_53));
+        assertThrows(IOException.class, () -> BackpackVersions.readManifest(sb));
     }
 
     @Test
@@ -84,5 +87,24 @@ class InventoryVersionsTest {
         assertFalse(backpack.matches(new BackpackVersions(SB_27, SC_53)));
         assertTrue(curios.matches("9.6.1+1.21.1"));
         assertTrue(backpack.matches(new BackpackVersions(SB_27, SC_52)));
+    }
+
+    @Test
+    void nativeHooksRequireSuccessfulRegistrationOfTheSelectedBuild() {
+        var selection = new InventorySelection<BackpackVersions>(v -> BackpackVersions.supports(v.sb(), v.sc()));
+        var selected = new BackpackVersions(SB_27, SC_53);
+        assertTrue(selection.select(selected));
+        assertFalse(selection.registered(), "metadata rejection never calls register");
+        assertFalse(selection.register(new BackpackVersions(SB_26, SC_53), () -> {
+            throw new AssertionError("mismatched runtime must not enter the adapter");
+        }));
+        assertFalse(selection.registered());
+        assertThrows(IllegalStateException.class, () -> selection.register(selected, () -> {
+            assertFalse(selection.registered());
+            throw new IllegalStateException("incomplete registration");
+        }));
+        assertFalse(selection.registered());
+        assertTrue(selection.register(selected, () -> assertFalse(selection.registered())));
+        assertTrue(selection.registered());
     }
 }

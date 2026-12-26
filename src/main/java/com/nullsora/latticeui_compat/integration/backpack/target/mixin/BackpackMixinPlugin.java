@@ -1,6 +1,7 @@
 package com.nullsora.latticeui_compat.integration.backpack.target.mixin;
 
-import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions;
+import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackVersions;
+import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import net.neoforged.api.distmarker.Dist;
@@ -18,7 +19,7 @@ public final class BackpackMixinPlugin implements IMixinConfigPlugin {
         try {
             var mods = FMLLoader.getLoadingModList();
             if (mods != null) versions = BackpackVersions.installed(mods::getModFileById);
-        } catch (RuntimeException | LinkageError ignored) {
+        } catch (IOException | RuntimeException | LinkageError ignored) {
             // Runtime registration reports the unreadable or incompatible distribution.
         }
         selected = BackpackVersions.SELECTION.select(versions);

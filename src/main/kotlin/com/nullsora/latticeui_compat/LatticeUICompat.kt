@@ -8,7 +8,7 @@ import com.nullsora.latticeui.api.ModuleRegistries
 import com.nullsora.latticeui.api.ModuleRegistrationResult
 import com.nullsora.latticeui_compat.integration.InventorySelection
 import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackIntegration
-import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions
+import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackVersions
 import com.nullsora.latticeui_compat.integration.curios.binding.server.CuriosIntegration
 import com.nullsora.latticeui_compat.integration.curios.binding.CuriosVersions
 import com.nullsora.latticeui_compat.client.CompatClientConfig
@@ -50,7 +50,7 @@ class LatticeUICompat(modContainer: ModContainer, bus: IEventBus) {
     }
 
     private inline fun <T> registerInventory(name: String, definition: ModuleDefinition, selection: InventorySelection<T>,
-                                             read: () -> T?, register: () -> Unit) {
+                                             read: () -> T?, register: Runnable) {
         // Keep the definition for client diagnostics even if the native bridge must stay off.
         val result = ModuleRegistries.register(definition)
         var runtime: T? = null
@@ -59,13 +59,10 @@ class LatticeUICompat(modContainer: ModContainer, bus: IEventBus) {
             when {
                 result is ModuleRegistrationResult.Rejected ->
                     LOGGER.warn("{} metadata rejected (early={}, runtime={}): {}", name, selection.early(), runtime, result)
-                !selection.matches(runtime) ->
+                !selection.register(runtime, register) ->
                     LOGGER.warn("{} inventory unavailable: unsupported or inconsistent versions (early={}, runtime={})",
                         name, selection.early(), runtime)
-                else -> {
-                    register()
-                    LOGGER.info("{} inventory selected (early={}, runtime={})", name, selection.early(), runtime)
-                }
+                else -> LOGGER.info("{} inventory selected (early={}, runtime={})", name, selection.early(), runtime)
             }
         } catch (failure: Throwable) {
             if (failure is VirtualMachineError || failure is ThreadDeath) throw failure

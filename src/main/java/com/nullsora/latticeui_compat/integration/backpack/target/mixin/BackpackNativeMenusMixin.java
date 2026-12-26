@@ -19,14 +19,11 @@ abstract class BackpackNativeMenusMixin implements NativeBackpackAccess.TrackedM
     @Redirect(method = "<init>", at = @At(value = "INVOKE", target =
             "Lnet/p3pp3rf1y/sophisticatedbackpacks/common/gui/BackpackContext;getBackpackWrapper(Lnet/minecraft/world/entity/player/Player;)Lnet/p3pp3rf1y/sophisticatedbackpacks/backpack/wrapper/IBackpackWrapper;"), require = 1)
     private static IBackpackWrapper latticeuiCompat$reconcileNativeWrapper(BackpackContext context, Player player) {
-        return NativeBackpackAccess.beforeNativeInit(player, context.getBackpackWrapper(player));
+        return NativeBackpackAccess.MENUS.beforeNativeInit(player, context.getBackpackWrapper(player));
     }
 
     @Inject(method = "<init>", at = @At("RETURN"), require = 1)
     private void latticeuiCompat$trackNativeMenu(int id, Player player, BackpackContext context, CallbackInfo callback) {
-        AbstractContainerMenu menu = (AbstractContainerMenu) (Object) this;
-        IBackpackWrapper wrapper = menu instanceof BackpackContainer backpack ? backpack.getStorageWrapper()
-                : ((BackpackSettingsContainerMenu) menu).getStorageWrapper();
-        NativeBackpackAccess.constructed(player, menu, wrapper);
+        NativeBackpackAccess.MENUS.constructed(player, (AbstractContainerMenu) (Object) this);
     }
 }

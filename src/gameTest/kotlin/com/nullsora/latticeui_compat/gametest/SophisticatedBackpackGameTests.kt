@@ -14,8 +14,9 @@ import com.nullsora.latticeui.shared.carried.CarriedExtensionStock
 import com.nullsora.latticeui.shared.carried.CarriedKind
 import com.nullsora.latticeui.shared.carried.CarriedSlotRole
 import com.nullsora.latticeui.shared.carried.SourceAddress
+import com.nullsora.latticeui_compat.integration.InventorySelection
 import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackIntegration
-import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions
+import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackVersions
 import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_FAMILY
 import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackCommands
 import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackPage
@@ -24,6 +25,7 @@ import com.nullsora.latticeui_compat.integration.backpack.shared.ToggleBackpackU
 import com.nullsora.latticeui_compat.integration.backpack.shared.storageKey
 import com.nullsora.latticeui_compat.integration.backpack.shared.upgradeKey
 import com.nullsora.latticeui_compat.integration.backpack.target.BackpackSort
+import com.nullsora.latticeui_compat.integration.backpack.target.BackpackTarget
 import com.nullsora.latticeui_compat.integration.backpack.target.NativeBackpackAccess
 import com.nullsora.latticeui_compat.integration.curios.binding.server.CuriosCarriedLocations
 import net.minecraft.gametest.framework.GameTest
@@ -50,6 +52,7 @@ import net.p3pp3rf1y.sophisticatedbackpacks.init.ModItems
 import net.p3pp3rf1y.sophisticatedbackpacks.util.PlayerInventoryProvider
 import net.p3pp3rf1y.sophisticatedcore.init.ModCoreDataComponents
 import net.p3pp3rf1y.sophisticatedcore.settings.memory.MemorySettingsCategory
+import net.p3pp3rf1y.sophisticatedcore.settings.nosort.NoSortSettingsCategory
 import net.p3pp3rf1y.sophisticatedcore.upgrades.compacting.CompactingUpgradeWrapper
 import net.p3pp3rf1y.sophisticatedcore.upgrades.voiding.VoidType
 import net.p3pp3rf1y.sophisticatedcore.upgrades.voiding.VoidUpgradeWrapper
@@ -57,6 +60,7 @@ import top.theillusivec4.curios.api.CuriosApi
 import top.theillusivec4.curios.api.type.capability.ICurio
 import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler
 import top.theillusivec4.curios.common.inventory.CurioStacksHandler
+import java.util.function.IntConsumer
 
 @GameTestHolder("latticeui_compat")
 @PrefixGameTestTemplate(false)
@@ -632,6 +636,71 @@ object SophisticatedBackpackGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = BATCH)
+    fun sortLosingAuthorityBeforeCommitRestoresOriginalStacksAndOnlyRetrySaves(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val backpack = ItemStack(ModItems.DIAMOND_BACKPACK.get())
+            player.inventory.setItem(9, backpack)
+            val host = DynamicInventoryTestHost(player)
+            val grant = host.openReady(main(9))
+            val wrapper = BackpackWrapper.fromStack(backpack) as BackpackWrapper
+            val handler = wrapper.inventoryHandler
+            handler.setStackInSlot(0, ItemStack(Items.CARROT, 5))
+            handler.setStackInSlot(1, ItemStack(Items.APPLE, 3))
+            handler.setStackInSlot(2, ItemStack(Items.APPLE, 4))
+            val originals = List(handler.slots, handler::getSlotStack)
+            val before = originals.map { it.copy() }
+            val saved = wrapper.backpackContents.orElseThrow().copy()
+            fun sorted() = handler.getSlotStack(0).`is`(Items.APPLE) && handler.getSlotStack(0).count == 7 &&
+                handler.getSlotStack(1).`is`(Items.CARROT) && handler.getSlotStack(1).count == 5 &&
+                (2 until handler.slots).all { handler.getSlotStack(it).isEmpty }
+
+            var saves = 0
+            var notifications = 0
+            // SB's server-side save callback, not SC's per-slot change listener.
+            wrapper.setInventorySlotChangeHandler {
+                expect(sorted(), "native save must see the complete permutation")
+                saves++
+            }
+            val listener = IntConsumer {
+                expect(saves == 1 && sorted(), "slot listeners must see only the saved permutation")
+                notifications++
+            }
+            handler.addListener(listener)
+            try {
+                var revoked = false
+                val source = BackpackTarget.Source(BackpackTarget.Position.MAIN, "", 9)
+                val view = requireNotNull(BackpackTarget.resolve(player, source, backpack) {
+                    if (sorted()) {
+                        expect(originals.indices.all { ItemStack.matches(originals[it], before[it]) },
+                            "native sorting must not mutate the journal's original stacks in place")
+                        revoked = true
+                    }
+                    !revoked
+                })
+                expect(!view.sort() && revoked, "authority must be lost after native writes, before commit")
+                expect(saves == 0 && notifications == 0 && wrapper.backpackContents.orElseThrow() == saved,
+                    "aborted sorting cannot save or notify")
+                expect(originals.indices.all { handler.getSlotStack(it) === originals[it] && ItemStack.matches(originals[it], before[it]) },
+                    "rollback restores each original stack reference, count and components")
+
+                val page = BackpackPage(grant.token, host.stock(grant).generation)
+                expect(host.command(BackpackCommands.SORT, page).result is CommandFinal.Completed &&
+                    sorted() && saves == 1 && notifications > 0, "a fresh sort must commit and save exactly once")
+            } finally {
+                handler.removeListener(listener)
+                wrapper.setInventorySlotChangeHandler {}
+            }
+            val reopened = BackpackWrapper.fromStack(backpack.copy()).inventoryHandler
+            expect((0 until handler.slots).all { ItemStack.matches(reopened.getSlotStack(it), handler.getSlotStack(it)) },
+                "an independent alias must load the complete saved permutation")
+            host.retire()
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
     fun trackingCallbackCanRetireAndExtractOnlyAfterTheSortCommits(helper: GameTestHelper) {
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()
@@ -695,17 +764,33 @@ object SophisticatedBackpackGameTests {
             expect(reduced.slots.first().slot.item.`is`(Items.EMERALD), "shrinking keeps the saved cell")
             val alias = backpack.copy()
             other.inventory.setItem(9, alias)
-            expect(BackpackWrapper.fromStack(alias).inventoryHandler.slots <= last, "alias cached the smaller handler")
+            val stale = BackpackWrapper.fromStack(alias)
+            val cached = stale.inventoryHandler
+            val columns = stale.columnsTaken
+            expect(cached.slots <= last, "alias cached the smaller handler")
             host.click(host.capture(reduced.target(grant.token, upgradeKey(0))))
             expect(menu.carried.`is`(ModItems.TANK_UPGRADE.get()), "removing the tank releases its columns")
             player.inventory.setItem(10, menu.carried)
             menu.carried = ItemStack(Items.DIAMOND, 7)
             host.click(host.capture(host.stock(grant).target(grant.token, storageKey(last))))
             expect(menu.carried.isEmpty, "the expanded tail accepted the diamonds")
+            val selection = InventorySelection<BackpackVersions> { BackpackVersions.supports(it.sb, it.sc) }
+            expect(selection.select(BackpackVersions.installed(ModList.get()::getModFileById)) &&
+                !selection.register(BackpackVersions(null, null)) { error("missing runtime builds must not register") },
+                "simulate a selected bridge with unreadable runtime metadata")
+            val disabled = NativeBackpackAccess(selection)
+            val savedBefore = stale.backpackContents.orElseThrow().copy()
+            expect(disabled.beforeNativeInit(other, stale) === stale && stale.inventoryHandler === cached &&
+                stale.columnsTaken == columns && stale.backpackContents.orElseThrow() == savedBefore,
+                "without runtime registration the native constructor must not reconcile, replace or save the alias")
             val context = BackpackContext.Item(PlayerInventoryProvider.MAIN_INVENTORY, "", 9, false)
             other.openMenu(SimpleMenuProvider({ id, _, owner -> BackpackContainer(id, owner, context) }, alias.hoverName),
                 { context.toBuffer(it, other) })
             val native = other.containerMenu as BackpackContainer
+            disabled.constructed(other, native)
+            val uuid = stale.contentsUuid.orElseThrow()
+            expect(!disabled.isClaimed(other, uuid) && NativeBackpackAccess.MENUS.isClaimed(other, uuid),
+                "only the successfully registered hook may claim the real native menu")
             val live = native.storageWrapper.inventoryHandler
             expect(live.slots == last + 1 && live.getStackInSlot(last).count == 7,
                 "a native alias must bind the full saved capacity before its first click")
@@ -717,6 +802,49 @@ object SophisticatedBackpackGameTests {
             expect(saved.slots.first().slot.item.`is`(Items.EMERALD) && saved.slots[1].slot.item.`is`(Items.APPLE) &&
                 saved.slots[last].slot.item.count == 7,
                 "the native save preserves the expanded tail")
+            host.retire()
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
+    fun savedNoSortRulesInvalidateOldPagesAndSurviveAliasSwitches(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val backpack = ItemStack(ModItems.BACKPACK.get())
+            player.inventory.setItem(9, backpack)
+            val host = DynamicInventoryTestHost(player)
+            val grant = host.openReady(main(9))
+            val wrapper = BackpackWrapper.fromStack(backpack)
+            val handler = wrapper.inventoryHandler
+            handler.setStackInSlot(5, ItemStack(Items.CARROT, 5))
+            handler.setStackInSlot(6, ItemStack(Items.APPLE, 3))
+            val oldPage = BackpackPage(grant.token, host.stock(grant).generation)
+            val alias = backpack.copy()
+            val other = BackpackWrapper.fromStack(alias)
+            expect(other !== wrapper && other.contentsUuid == wrapper.contentsUuid, "two wrappers must share one saved inventory")
+            other.settingsHandler.getTypeCategory(NoSortSettingsCategory::class.java).selectSlot(5)
+            expect(host.command(BackpackCommands.SORT, oldPage).result is CommandFinal.Rejected &&
+                handler.getSlotStack(5).count == 5 && handler.getSlotStack(6).count == 3,
+                "a saved no-sort rule alone must invalidate the old sort command without moving stock")
+            host.close(grant)
+            val fresh = host.openReady(main(9))
+            val page = BackpackPage(fresh.token, host.stock(fresh).generation)
+            expect(host.command(BackpackCommands.SORT, page).result is CommandFinal.Completed,
+                "reopening loads the alias's saved no-sort rule")
+            val sorted = wrapper.inventoryHandler
+            expect(sorted.getSlotStack(0).`is`(Items.APPLE) && sorted.getSlotStack(0).count == 3 &&
+                sorted.getSlotStack(5).`is`(Items.CARROT) && sorted.getSlotStack(5).count == 5 &&
+                (0 until sorted.slots).filterNot { it == 0 || it == 5 }.all { sorted.getSlotStack(it).isEmpty },
+                "the pinned slot does not move while the other stack sorts normally")
+            host.close(fresh)
+            player.inventory.setItem(9, alias)
+            val switched = host.stock(host.openReady(main(9)))
+            val rules = other.settingsHandler.getTypeCategory(NoSortSettingsCategory::class.java)
+            expect(rules.noSortSlots == setOf(5) && switched.slots[0].slot.item.count == 3 &&
+                switched.slots[5].slot.item.count == 5 && switched.slots[6].slot.item.isEmpty,
+                "switching back to the original rule writer sees both persisted stock and the no-sort selection")
             host.retire()
         }
         helper.succeed()

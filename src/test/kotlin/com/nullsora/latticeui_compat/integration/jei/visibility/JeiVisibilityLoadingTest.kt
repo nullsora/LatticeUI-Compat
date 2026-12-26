@@ -82,11 +82,20 @@ class JeiVisibilityLoadingTest {
     @Test fun `early plugin common config and unselected observer never link forbidden optional types`() {
         val root = "com.nullsora.latticeui_compat."
         val visibility = root + "integration.jei.visibility."
-        val early = isolated(setOf(root + "mixin.CompatMixinPlugin", visibility + "JeiVisibilityContract", visibility + "JeiVisibilityWeave"),
-            listOf("net.minecraft.", "mezz.jei.", "kotlin."))
-        val plugin = early.loadClass(root + "mixin.CompatMixinPlugin").getConstructor().newInstance()
-        plugin.javaClass.getMethod("onLoad", String::class.java).invoke(plugin, root + "mixin")
-        assertEquals(emptyList<String>(), plugin.javaClass.getMethod("getMixins").invoke(plugin))
+        val early = isolated(emptySet(), listOf("net.minecraft.", "mezz.jei.", "kotlin.",
+            "top.theillusivec4.curios.", "net.p3pp3rf1y.sophisticatedbackpacks.", "net.p3pp3rf1y.sophisticatedcore."),
+            ownPrefix = root)
+        for (name in listOf("mixin.CompatMixinPlugin", "integration.backpack.target.mixin.BackpackMixinPlugin")) {
+            val plugin = early.loadClass(root + name).getConstructor().newInstance()
+            assertSame(early, plugin.javaClass.classLoader)
+            plugin.javaClass.getMethod("onLoad", String::class.java).invoke(plugin, plugin.javaClass.packageName)
+            assertEquals(emptyList<String>(), plugin.javaClass.getMethod("getMixins").invoke(plugin))
+        }
+        for (name in listOf("InventorySelection", "curios.binding.CuriosVersions", "backpack.shared.BackpackVersions")) {
+            val type = Class.forName(root + "integration." + name, true, early)
+            assertSame(early, type.classLoader)
+            type.declaredClasses.forEach { assertSame(early, it.classLoader) }
+        }
         val common = isolated(setOf(root + "LatticeUICompat", root + "LatticeUICompat\$Companion", root + "client.CompatClientConfig", visibility + "JeiVisibilitySettings"),
             listOf("net.minecraft.client.", "mezz.jei."))
         assertNotNull(common.loadClass(root + "client.CompatClientConfig").getField("SPEC").get(null))
@@ -97,10 +106,10 @@ class JeiVisibilityLoadingTest {
             .invoke(observer.getField("INSTANCE").get(null), net.neoforged.neoforge.client.event.ClientTickEvent.Pre())
     }
 
-    private fun isolated(own: Set<String>, forbidden: List<String>) = object : ClassLoader(javaClass.classLoader) {
+    private fun isolated(own: Set<String>, forbidden: List<String>, ownPrefix: String? = null) = object : ClassLoader(javaClass.classLoader) {
         override fun loadClass(name: String, resolve: Boolean): Class<*> {
             if (forbidden.any { name.startsWith(it) }) throw AssertionError("Forbidden optional/client linking: $name")
-            if (name !in own) return super.loadClass(name, resolve)
+            if (name !in own && (ownPrefix == null || !name.startsWith(ownPrefix))) return super.loadClass(name, resolve)
             synchronized(getClassLoadingLock(name)) {
                 val type = findLoadedClass(name) ?: parent.getResourceAsStream(name.replace('.', '/') + ".class")!!.use {
                     val data = it.readBytes(); defineClass(name, data, 0, data.size)

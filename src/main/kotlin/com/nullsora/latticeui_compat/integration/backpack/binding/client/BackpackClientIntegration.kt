@@ -13,7 +13,7 @@ import com.nullsora.latticeui.api.commands.CommandDefinition
 import com.nullsora.latticeui.api.commands.CommandFinal
 import com.nullsora.latticeui.api.commands.CommandRejection
 import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackIntegration
-import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions
+import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackVersions
 import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_FAMILY
 import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_MODULE_ID
 import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_PRESENTATION

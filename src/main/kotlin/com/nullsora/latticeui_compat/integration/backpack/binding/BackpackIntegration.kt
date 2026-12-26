@@ -20,6 +20,7 @@ import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_PRESEN
 import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackCommands
 import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackPage
 import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackStock
+import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackVersions
 import com.nullsora.latticeui_compat.integration.backpack.shared.ToggleBackpackUpgrade
 import com.nullsora.latticeui_compat.integration.backpack.shared.storageKey
 import com.nullsora.latticeui_compat.integration.backpack.shared.upgradeKey
@@ -30,15 +31,13 @@ import net.minecraft.world.entity.player.Inventory
 
 /** Binds native SB state to the host; no backing state is cached by the extension. */
 internal object BackpackIntegration : ServerCarriedContainerProvider {
-    var registered = false
-        private set
+    val registered get() = BackpackVersions.SELECTION.registered()
 
     fun register() {
         ServerCommands.register(BackpackCommands.SORT, ::sort)
         ServerCommands.register(BackpackCommands.OPEN, ::openNative)
         ServerCommands.register(BackpackCommands.TOGGLE, ::toggle)
         ServerCarriedContainers.register(BACKPACK_FAMILY, this)
-        registered = true
     }
 
     fun allowsAddress(address: SourceAddress): Boolean = when (address.domain) {

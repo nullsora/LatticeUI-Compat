@@ -1,4 +1,4 @@
-package com.nullsora.latticeui_compat.integration.backpack.binding;
+package com.nullsora.latticeui_compat.integration.backpack.shared;
 
 import com.nullsora.latticeui_compat.integration.InventorySelection;
 import java.io.IOException;
@@ -31,20 +31,25 @@ public record BackpackVersions(@Nullable String sb, @Nullable String sc) {
         return SUPPORTED.contains(new BackpackVersions(sb, sc));
     }
 
-    public static BackpackVersions installed(Function<String, IModFileInfo> files) {
-        return new BackpackVersions(version(files.apply(SB_MOD)), version(files.apply(SC_MOD)));
+    public static BackpackVersions installed(Function<String, IModFileInfo> files) throws IOException {
+        return new BackpackVersions(version(SB_MOD, files.apply(SB_MOD)), version(SC_MOD, files.apply(SC_MOD)));
     }
 
-    private static @Nullable String version(@Nullable IModFileInfo file) {
+    private static @Nullable String version(String id, @Nullable IModFileInfo file) throws IOException {
         if (file == null) return null;
-        return readManifest(file.getFile().findResource("META-INF", "MANIFEST.MF"));
+        String version;
+        try {
+            version = readManifest(file.getFile().findResource("META-INF", "MANIFEST.MF"));
+        } catch (IOException failure) {
+            throw new IOException("Cannot read " + id + " manifest", failure);
+        }
+        if (version == null) throw new IOException("Missing Implementation-Version in " + id + " manifest");
+        return version;
     }
 
-    public static @Nullable String readManifest(Path path) {
+    public static @Nullable String readManifest(Path path) throws IOException {
         try (var stream = Files.newInputStream(path)) {
             return new Manifest(stream).getMainAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION);
-        } catch (IOException unreadable) {
-            return null;
         }
     }
 }
