@@ -4,7 +4,6 @@ package com.nullsora.latticeui_compat.integration.curios.target;
 public final class CuriosSourceHooks {
     private CuriosSourceHooks() {}
 
-    public static final String SUPPORTED_VERSION = "9.5.1+1.21.1";
     public static final int MUTATIONS = 1;
     public static final int RESIZE = 2;
     public static final int REPLACEMENT = 4;

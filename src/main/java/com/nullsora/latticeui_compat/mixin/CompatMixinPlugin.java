@@ -1,5 +1,6 @@
 package com.nullsora.latticeui_compat.mixin;
 
+import com.nullsora.latticeui_compat.integration.curios.binding.CuriosVersions;
 import com.nullsora.latticeui_compat.integration.curios.target.CuriosSourceHooks;
 import com.nullsora.latticeui_compat.integration.jei.visibility.JeiVisibilityContract;
 import com.nullsora.latticeui_compat.integration.jei.visibility.JeiVisibilityWeave;
@@ -19,7 +20,7 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
     private boolean selected;
     private boolean curiosSelected;
     @Override public void onLoad(String mixinPackage) {
-        curiosSelected = selectCurios();
+        curiosSelected = CuriosVersions.SELECTION.select(curiosVersion());
         try {
             if (FMLLoader.getDist() != Dist.CLIENT || FMLLoader.getLoadingModList() == null) return;
             var file = FMLLoader.getLoadingModList().getModFileById("jei");
@@ -35,14 +36,14 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
             JeiVisibilityWeave.fail("Early loader metadata unavailable: " + failure);
         } finally { JeiVisibilityWeave.select(selected); }
     }
-    private static boolean selectCurios() {
+    private static String curiosVersion() {
         try {
-            if (FMLLoader.getLoadingModList() == null) return false;
+            if (FMLLoader.getLoadingModList() == null) return null;
             var curios = FMLLoader.getLoadingModList().getModFileById("curios");
-            return curios != null && curios.getMods().stream().anyMatch(m ->
-                m.getModId().equals("curios") && m.getVersion().toString().equals(CuriosSourceHooks.SUPPORTED_VERSION));
+            return curios == null ? null : curios.getMods().stream().filter(m -> m.getModId().equals("curios"))
+                .map(m -> m.getVersion().toString()).findFirst().orElse(null);
         } catch (RuntimeException | LinkageError failure) {
-            return false;
+            return null;
         }
     }
     @Override public List<String> getMixins() {

@@ -14,6 +14,8 @@ import com.nullsora.latticeui.shared.carried.CarriedExtensionStock
 import com.nullsora.latticeui.shared.carried.CarriedKind
 import com.nullsora.latticeui.shared.carried.CarriedSlotRole
 import com.nullsora.latticeui.shared.carried.SourceAddress
+import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackIntegration
+import com.nullsora.latticeui_compat.integration.backpack.binding.BackpackVersions
 import com.nullsora.latticeui_compat.integration.backpack.shared.BACKPACK_FAMILY
 import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackCommands
 import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackPage
@@ -21,6 +23,8 @@ import com.nullsora.latticeui_compat.integration.backpack.shared.BackpackStock
 import com.nullsora.latticeui_compat.integration.backpack.shared.ToggleBackpackUpgrade
 import com.nullsora.latticeui_compat.integration.backpack.shared.storageKey
 import com.nullsora.latticeui_compat.integration.backpack.shared.upgradeKey
+import com.nullsora.latticeui_compat.integration.backpack.target.BackpackSort
+import com.nullsora.latticeui_compat.integration.backpack.target.NativeBackpackAccess
 import com.nullsora.latticeui_compat.integration.curios.binding.server.CuriosCarriedLocations
 import net.minecraft.gametest.framework.GameTest
 import net.minecraft.gametest.framework.GameTestAssertException
@@ -35,11 +39,13 @@ import net.minecraft.world.inventory.ChestMenu
 import net.minecraft.world.inventory.ClickType
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.neoforged.fml.ModList
 import net.neoforged.neoforge.gametest.GameTestHolder
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate
 import net.p3pp3rf1y.sophisticatedbackpacks.backpack.wrapper.BackpackWrapper
 import net.p3pp3rf1y.sophisticatedbackpacks.common.gui.BackpackContainer
 import net.p3pp3rf1y.sophisticatedbackpacks.common.gui.BackpackContext
+import net.p3pp3rf1y.sophisticatedbackpacks.common.gui.BackpackSettingsContainerMenu
 import net.p3pp3rf1y.sophisticatedbackpacks.init.ModItems
 import net.p3pp3rf1y.sophisticatedbackpacks.util.PlayerInventoryProvider
 import net.p3pp3rf1y.sophisticatedcore.init.ModCoreDataComponents
@@ -95,6 +101,12 @@ object SophisticatedBackpackGameTests {
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = BATCH)
     fun actualBackpackSlotsAndUpgradesShareTheNativeCursorInBothHosts(helper: GameTestHelper) {
+        val versions = BackpackVersions.installed(ModList.get()::getModFileById)
+        expect(BackpackVersions.SELECTION.matches(versions) && BackpackIntegration.registered,
+            "Backpack Mixin selection and registration must match $versions")
+        expect(NativeBackpackAccess.TrackedMenu::class.java.isAssignableFrom(BackpackContainer::class.java) &&
+            NativeBackpackAccess.TrackedMenu::class.java.isAssignableFrom(BackpackSettingsContainerMenu::class.java),
+            "both native menu constructors must be guarded for $versions")
         CompatGameTestPlayers(helper).use { players ->
             for (overlay in listOf(false, true)) {
                 val player = players.create()
@@ -110,6 +122,9 @@ object SophisticatedBackpackGameTests {
                 expect(host.ready(grant), "Ready initializes actual upstream contents")
                 val original = host.stock(grant)
                 val wrapper = BackpackWrapper.fromStack(backpack)
+                expect(wrapper.inventoryHandler is BackpackSort.BatchingInventory &&
+                    wrapper.inventoryHandler.slotTracker is BackpackSort.BatchingTracker,
+                    "real storage and tracker must both batch sort writes for $versions")
                 val storage = original.slots.filter { it.role == CarriedSlotRole.STORAGE }
                 expect(storage.size == wrapper.inventoryHandler.slots && storage.size > 27, "full upstream capacity is reported")
                 val upgrade = original.target(grant.token, upgradeKey(0))

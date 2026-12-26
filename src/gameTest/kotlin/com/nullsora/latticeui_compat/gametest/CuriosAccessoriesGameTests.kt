@@ -7,6 +7,7 @@ import com.nullsora.latticeui.gametest.DynamicInventoryTestHost
 import com.nullsora.latticeui.shared.actions.DynamicSlotGroupRef
 import com.nullsora.latticeui.shared.actions.DynamicSlotTarget
 import com.nullsora.latticeui.shared.carried.SourceAddress
+import com.nullsora.latticeui_compat.integration.curios.binding.CuriosVersions
 import com.nullsora.latticeui_compat.integration.curios.shared.ACCESSORIES_ID
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosAddress
 import com.nullsora.latticeui_compat.integration.curios.shared.CuriosCommands
@@ -16,6 +17,8 @@ import com.nullsora.latticeui_compat.integration.curios.shared.MAX_CURIO_STRIP_S
 import com.nullsora.latticeui_compat.integration.curios.shared.SelectCuriosView
 import com.nullsora.latticeui_compat.integration.curios.shared.SetCuriosRendering
 import com.nullsora.latticeui_compat.integration.curios.target.CuriosInventory
+import com.nullsora.latticeui_compat.integration.curios.target.CuriosObservation
+import com.nullsora.latticeui_compat.integration.curios.target.CuriosSourceHooks
 import com.nullsora.latticeui_compat.integration.curios.target.CuriosSources
 import net.minecraft.core.registries.Registries
 import net.minecraft.gametest.framework.GameTest
@@ -38,6 +41,7 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.entity.ai.attributes.AttributeModifier
+import net.neoforged.fml.ModList
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.TriState
 import net.neoforged.neoforge.event.ItemStackedOnOtherEvent
@@ -90,10 +94,30 @@ object CuriosAccessoriesGameTests {
     private fun install(player: ServerPlayer, vararg groups: Pair<String, CurioStacksHandler>) =
         CuriosApi.getCuriosInventory(player).orElseThrow().setCurios(linkedMapOf<String, ICurioStacksHandler>(*groups))
 
+    private fun selectedVersion(): String {
+        val version = ModList.get().getModContainerById("curios").orElseThrow().modInfo.version.toString()
+        assert(CuriosVersions.SELECTION.matches(version), "Curios Mixin selection must match runtime $version")
+        return version
+    }
+
     private fun owned(player: ServerPlayer, item: Item): Int =
-        player.inventory.items.filter { it.`is`(item) }.sumOf { it.count } +
+        player.inventory.countItem(item) +
             player.serverLevel().getEntitiesOfClass(ItemEntity::class.java, player.boundingBox.inflate(8.0))
                 .filter { it.item.`is`(item) }.sumOf { it.item.count }
+
+    private fun assertRemoved(player: ServerPlayer, version: String, item: Item, before: Int, expectedReturn: Int) {
+        val returned = owned(player, item) - before
+        val retained = CuriosApi.getCuriosInventory(player).orElseThrow().curios.values.sumOf { group ->
+            listOf(group.stacks, group.cosmeticStacks).sumOf { handler ->
+                (0 until handler.slots).sumOf { index ->
+                    val stack = handler.getStackInSlot(index)
+                    if (stack.`is`(item)) stack.count else 0
+                }
+            }
+        }
+        assert(returned == expectedReturn && retained == 0,
+            "Curios $version $item: expected $expectedReturn returned, got $returned in inventory/drops and $retained in remaining slots")
+    }
 
     private fun view(player: ServerPlayer, tailStart: Int = MAX_CURIO_STRIP_SLOTS, cosmetic: Boolean = false) =
         requireNotNull(CuriosInventory.view(player, CuriosViewRequest(tailStart, cosmetic)))
@@ -101,6 +125,7 @@ object CuriosAccessoriesGameTests {
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = "compat_curios")
     fun actualHostSlotsUseOneCursorAndNativeRulesInBothMenus(helper: GameTestHelper) {
+        val version = selectedVersion()
         CompatGameTestPlayers(helper).use { players ->
             for (overlay in listOf(false, true)) {
                 val player = players.create()
@@ -112,6 +137,9 @@ object CuriosAccessoriesGameTests {
                 }
                 val group = group(player, size = 3)
                 install(player, BAND to group)
+                assert(CuriosObservation.attachment(player) != null && CuriosObservation.read(group) != null &&
+                    CuriosSourceHooks.extractionAvailable(), "Curios $version requires both observers and the extraction guard")
+                assert(CuriosSourceHooks.available(), "Curios $version requires mutation, resize, replacement and active guards")
                 val menu = player.containerMenu
                 val native = menu.slots.toList()
                 val host = DynamicInventoryTestHost(player)
@@ -537,7 +565,13 @@ object CuriosAccessoriesGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = "compat_curios")
-    fun nativeRuntimeResizeReturnsFunctionalTailButLosesCosmeticTailIn951(helper: GameTestHelper) {
+    fun nativeEquipmentModifierRemovalAccountsForBothTailsByVersion(helper: GameTestHelper) {
+        val version = selectedVersion()
+        val expectedCosmetic = when (version) {
+            // Confirmed upstream loss on equipment modifier removal only, not on datapack reload.
+            "9.5.1+1.21.1", "9.6.0+1.21.1", "9.6.1+1.21.1" -> 0
+            else -> throw GameTestAssertException("No live shrink expectation for Curios $version")
+        }
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()
             val inventory = CuriosApi.getCuriosInventory(player).orElseThrow()
@@ -569,9 +603,10 @@ object CuriosAccessoriesGameTests {
             assert(functional.cells.size == 2 && cosmetic.cells.size == 2 &&
                 functional.structure != baseline.structure && cosmetic.structure != cosmeticBaseline.structure,
                 "native modifier removal truncates both true handlers without reviving the old request")
-            assert(owned(player, Items.APPLE) == apples + 3 && owned(player, Items.CARROT) == carrots &&
-                group.cosmeticStacks.getStackInSlot(0).`is`(Items.GOLD_NUGGET),
-                "upstream 9.5.1 queues only functional tail items; cosmetic tail is gone and never returned")
+            assertRemoved(player, version, Items.APPLE, apples, 3)
+            assertRemoved(player, version, Items.CARROT, carrots, expectedCosmetic)
+            assert(group.cosmeticStacks.getStackInSlot(0).`is`(Items.GOLD_NUGGET),
+                "Curios $version retains the unaffected cosmetic slot")
         }
         helper.succeed()
     }
@@ -616,6 +651,7 @@ object CuriosAccessoriesGameTests {
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = "compat_curios")
     fun nativeDatapackResyncReplacesHandlersAndReturnsBothRemovedCategories(helper: GameTestHelper) {
+        val version = selectedVersion()
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()
             assert(CuriosApi.getPlayerSlots(player).getValue(BAND).size == 2, "real datapack fixture defines two slots")
@@ -639,9 +675,10 @@ object CuriosAccessoriesGameTests {
             assert(after.structure != before.structure && inventory.curios[BAND] !== oversized &&
                 after.cells.count { it.address.identifier == BAND } == 2 && "no_longer_configured" !in inventory.curios,
                 "native datapack path retires removed types and rebuilds the current handler")
-            assert(owned(player, Items.APPLE) == apples + 3 && owned(player, Items.CARROT) == carrots + 2 &&
-                owned(player, Items.CHARCOAL) == charcoal + 1 && owned(player, Items.GOLD_NUGGET) == gold + 1,
-                "distinct from live modifier resize: Curios' own reload returns both removed categories exactly once")
+            assertRemoved(player, version, Items.APPLE, apples, 3)
+            assertRemoved(player, version, Items.CARROT, carrots, 2)
+            assertRemoved(player, version, Items.CHARCOAL, charcoal, 1)
+            assertRemoved(player, version, Items.GOLD_NUGGET, gold, 1)
         }
         helper.succeed()
     }

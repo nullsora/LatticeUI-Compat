@@ -6,7 +6,7 @@ Add JEI browsing and bookmarks, Curios accessories, Sophisticated Backpacks, and
 
 ## Installation
 
-Use **Minecraft 1.21.1 · NeoForge 21.1.264 · Java 21**. Place these files in `mods/`. For multiplayer, use the same mod set on the client and server.
+Use **Minecraft 1.21.1 · NeoForge 21.1.264 or later · Java 21**. Curios 9.6.0 and 9.6.1 require **NeoForge 21.1.265 or later**. Place these files in `mods/`. For multiplayer, use the same mods and versions on the client and server.
 
 - `kotlinforforge-5.12.0-all.jar`
 - `latticeui-1.0.0.jar`
@@ -17,9 +17,12 @@ Install the NeoForge versions of the integrations you want. These are developmen
 | Feature | Mod and version | Additional dependency |
 | --- | --- | --- |
 | Search, bookmarks, recipe filling | JEI `19.69.0.456` | MezzConfig is bundled |
-| Accessory and cosmetic slots | Curios `9.5.1+1.21.1` | — |
-| Backpack inventory and upgrades | Sophisticated Backpacks `1.21.1-3.26.13.2214` | Sophisticated Core `1.21.1-1.5.16.2422` |
+| Accessory and cosmetic slots | Curios `9.6.1`, `9.6.0` or `9.5.1` (each with `+1.21.1`) | — |
+| Backpack inventory and upgrades | Sophisticated Backpacks `3.26.27.2292` or `3.26.26.2281` | Sophisticated Core `1.5.53.2551`, `1.5.52.2544` or `1.5.51.2541` |
+| Existing modpacks with the older backpack pair | Sophisticated Backpacks `3.26.13.2214` | Only Sophisticated Core `1.5.16.2422` |
 | Network storage and crafting | Beyond Dimensions `0.8.0` | CompixelUI `0.1.12` |
+
+**For Sophisticated Backpacks and Core**, choose versions prefixed with `1.21.1-` from the same row and check the final build numbers. Prefer the newer pair for a fresh installation. Curios and Sophisticated Backpacks can be installed independently. The table lists candidate versions that enable these integrations. With other versions, the corresponding add-on inventory stays unavailable even if the game starts.
 
 **For Beyond Dimensions**, keep Kotlin for Forge and use the [standard CompixelUI release](https://github.com/Frostbite-time/CompixelUI/releases/download/v0.1.12/compixel-neoforge-1.21.1-0.1.12.jar). It includes the runtime. Avoid installing the `with-kotlin` edition, the thin Maven artifact, or a separate `compixel-runtime-standard` alongside it.
 
@@ -38,6 +41,8 @@ Each **JEI Browser** window has its own search and page. Leave the search field,
 Under **Mods → LatticeUI Compat → Config → JEI native sidebars**, you can hide JEI's own sidebars separately for your inventory and the shared overlay. JEI Improvements is optional.
 
 ### Curios Accessories
+
+**Empty any cosmetic slots that will disappear before unequipping an accessory that grants extra slots.** Curios 9.5.1, 9.6.0 and 9.6.1 can lose items in those slots. This also occurs with Curios alone. The add-on does not restore lost items.
 
 Right-click the title bar to switch between horizontal and vertical layouts. Hover over a slot to expand others of the same type. Expanded slots and backpack upgrade panels stay with their windows. Only exposed areas respond to clicks. If the functional and cosmetic view controls are out of sight, hold `Shift` and scroll. Curios determines which slots and items are available.
 
