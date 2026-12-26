@@ -5,7 +5,6 @@ import mezz.jei.api.runtime.IJeiRuntime
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.network.Connection
-import net.neoforged.fml.ModList
 import java.lang.ref.WeakReference
 
 /** SDK/client environment edge; implementations must not retain a player or level. */
@@ -26,7 +25,7 @@ internal data class BookmarkClientContext(
 
 private object MinecraftBookmarkEnvironment : BookmarkClientEnvironment {
     override fun isClientThread(): Boolean = Minecraft.getInstance().isSameThread
-    override fun version(): String = ModList.get().getModContainerById("jei").map { it.modInfo.version.toString() }.orElse("missing")
+    override fun version(): String = installedJeiVersion()
     override fun observe(): BookmarkClientContext {
         val client = Minecraft.getInstance()
         return BookmarkClientContext(client.connection, client.connection?.getConnection(), client.level, client.player != null, client.options.languageCode)
@@ -49,13 +48,16 @@ internal class JeiBookmarkRuntime(private val environment: BookmarkClientEnviron
         runtimeStopped()
         identity = WeakReference(runtime)
         if (!environment.isClientThread()) {
-            cached = BookmarkState.Unavailable("JEI bookmark callback requires the client thread")
+            disable("JEI bookmark callback requires the client thread")
             return
         }
-        if (environment.version() != "19.69.0.456") {
-            cached = BookmarkState.Unavailable("Only candidate JEI 19.69.0.456 is supported by this bookmark Adapter")
+        val installed = environment.version()
+        if (JeiVersion.select(installed) == null) {
+            disable("Unsupported JEI bookmark version: $installed")
             return
         }
+        System.getLogger("LatticeUI Compat JEI bookmarks").log(System.Logger.Level.INFO,
+            "Selected native bookmark adapter for JEI $installed; awaiting runtime checks")
         val context = environment.observe()
         if ((context.transport == null && context.level == null) ||
             (context.transport != null && !environment.connected(context.transport))) {
@@ -140,6 +142,7 @@ internal class JeiBookmarkRuntime(private val environment: BookmarkClientEnviron
         binding = null
         pending = null
         cached = BookmarkState.Unavailable(detail)
+        System.getLogger("LatticeUI Compat JEI bookmarks").log(System.Logger.Level.WARNING, "JEI bookmarks disabled: $detail")
     }
 
     private inline fun <T> protect(fallback: () -> T, action: () -> T): T = try {

@@ -3,7 +3,6 @@ import net.neoforged.gradle.userdev.runtime.tasks.ClasspathSerializer
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
-import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 import java.security.MessageDigest
 import java.util.zip.ZipFile
@@ -169,6 +168,12 @@ configurations {
         canBeResolved = false
         canBeConsumed = false
     }
+    jeiDev {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+    compatMods.extendsFrom jeiDev
+    testImplementation.extendsFrom jeiDev
     compileOnly.extendsFrom compatMods
     localRuntime.extendsFrom compatMods
     runtimeClasspath {
@@ -190,6 +195,35 @@ afterEvaluate {
     }
 }
 
+def jeiVersion = providers.gradleProperty('jei_version').get()
+def mezzConfigVersion = providers.gradleProperty('mezz_config_version')
+if (jeiVersion == '19.69.0.456') {
+    if (mezzConfigVersion.isPresent()) {
+        throw new GradleException("JEI ${jeiVersion} embeds MezzConfig 0.6.6; omit -Pmezz_config_version")
+    }
+    // The game loads JEI's JarJar itself. Only plain JUnit needs the extracted SDK.
+    def prepareJeiTestLibrary = tasks.register('prepareJeiTestLibrary', ExtractJeiTestLibrary) {
+        sourceJars.from(configurations.jeiDev)
+        embeddedPath.set('META-INF/jarjar/mezz_config-1.21.1-neoforge-0.6.6.jar')
+        expectedSha256.set('89761c5f0b6e7023969f080860306b1f3cf44f9ea8cae8b815986351a09354c7')
+        libraryJar.set(layout.buildDirectory.file('test-libraries/mezz_config-1.21.1-neoforge-0.6.6.jar'))
+    }
+    dependencies {
+        testImplementation files(prepareJeiTestLibrary.flatMap { it.libraryJar })
+    }
+} else if (jeiVersion == '19.76.1.484') {
+    def sdk = mezzConfigVersion.orElse('0.7.1').get()
+    if (!(sdk in ['0.7.1', '0.7.6'])) {
+        throw new GradleException("Unsupported mezz_config_version '${sdk}'; expected 0.7.1 or 0.7.6")
+    }
+    // The Maven jar contains the classes; the standalone distribution is only a JarJar wrapper.
+    dependencies {
+        jeiDev("net.mezzdev.config:mezz_config-1.21.1-neoforge:${sdk}") { transitive = false }
+    }
+} else {
+    throw new GradleException("Unsupported jei_version '${jeiVersion}'; expected 19.69.0.456 or 19.76.1.484")
+}
+
 dependencies {
     implementation "net.neoforged:neoforge:${neo_version}"
     implementation "thedarkcolour:kotlinforforge-neoforge:${kff_version}"
@@ -207,35 +241,16 @@ dependencies {
     compatMods("com.wintercogs.beyonddimensions:beyonddimensions-1.21.1-neoforge:${beyonddimensions_version}") { transitive = false }
     // This is the ordinary Maven thin mod plus its single standard runtime, not with-kotlin.
     compatMods "dev.compixel:compixel-neoforge-1.21.1:${compixel_version}"
-    compatMods("mezz.jei:jei-1.21.1-neoforge:${jei_version}") { transitive = false }
+    jeiDev("mezz.jei:jei-1.21.1-neoforge:${jeiVersion}") { transitive = false }
     // Fix BD's dynamic [2.0.3,) development library to the version embedded in its release.
     // Its POM also supplies org.ahocorasick:ahocorasick:0.3.0.
     localRuntime 'com.github.promeg:tinypinyin:2.0.3'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     // Typed UI fixtures use the same fixed target jar, not a fabricated ingredient implementation.
     // Test dependencies are not exported or bundled in the mod publication.
-    testImplementation("mezz.jei:jei-1.21.1-neoforge:${jei_version}") { transitive = false }
     testImplementation("com.wintercogs.beyonddimensions:beyonddimensions-1.21.1-neoforge:${beyonddimensions_version}") { transitive = false }
     testImplementation "dev.compixel:compixel-neoforge-1.21.1:${compixel_version}"
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-}
-
-// Reuse JEI's shipped nested SDK in JUnit only. No extra Maven library, game runtime or jar input.
-def jeiTestLibrarySource = configurations.create('jeiTestEmbeddedLibrarySource') {
-    canBeConsumed = false
-    canBeResolved = true
-    extendsFrom configurations.compatMods
-}
-def prepareJeiTestLibrary = tasks.register('prepareJeiTestLibrary', ExtractJeiTestLibrary) {
-    sourceJars.from(jeiTestLibrarySource.incoming.artifactView {
-        componentFilter { id -> id instanceof ModuleComponentIdentifier && id.group == 'mezz.jei' && id.module == 'jei-1.21.1-neoforge' }
-    }.files)
-    embeddedPath.set('META-INF/jarjar/mezz_config-1.21.1-neoforge-0.6.6.jar')
-    expectedSha256.set('89761c5f0b6e7023969f080860306b1f3cf44f9ea8cae8b815986351a09354c7')
-    libraryJar.set(layout.buildDirectory.file('test-libraries/mezz_config-1.21.1-neoforge-0.6.6.jar'))
-}
-dependencies {
-    testImplementation files(prepareJeiTestLibrary.flatMap { it.libraryJar })
 }
 
 tasks.named('test', Test).configure {
@@ -427,6 +442,8 @@ abstract class VerifyCompatResults extends DefaultTask {
         new ZipFile(releaseJar.get().asFile).withCloseable { jar ->
             jar.entries().each { entry ->
                 if (entry.name.startsWith('com/nullsora/latticeui_compat/gametest/') ||
+                    entry.name.startsWith('mezz/jei/') || entry.name.startsWith('net/mezzdev/config/') ||
+                    entry.name.startsWith('META-INF/jarjar/') ||
                     entry.name.startsWith('org/junit/') || entry.name.startsWith('net/minecraft/gametest/')) contaminated.add(entry.name)
             }
         }

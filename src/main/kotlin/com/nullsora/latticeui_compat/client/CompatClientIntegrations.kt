@@ -16,6 +16,7 @@ import com.nullsora.latticeui_compat.integration.bd.shared.BD_VERSION
 import com.nullsora.latticeui_compat.integration.jei.binding.JeiBrowserIntegration
 import com.nullsora.latticeui_compat.integration.jei.binding.JeiBookmarksIntegration
 import com.nullsora.latticeui_compat.integration.jei.target.RuntimeJeiBookmarks
+import com.nullsora.latticeui_compat.integration.jei.target.JeiQueries
 import net.neoforged.api.distmarker.Dist
 import net.neoforged.bus.api.SubscribeEvent
 import net.neoforged.fml.ModList
@@ -78,8 +79,13 @@ object CompatClientIntegrations {
     fun reloadListeners(event: RegisterClientReloadListenersEvent) {
         if (ModList.get().isLoaded("jei")) {
             // ResourceManagerReloadListener runs in the reload apply stage, on the game executor.
-            event.registerReloadListener(ResourceManagerReloadListener { RuntimeJeiBookmarks.resourcesReloaded() })
+            event.registerReloadListener(ResourceManagerReloadListener { jeiResourcesReloaded() })
         }
+    }
+
+    internal fun jeiResourcesReloaded() {
+        try { JeiQueries.resourcesReloaded() }
+        finally { RuntimeJeiBookmarks.resourcesReloaded() }
     }
 
     private fun checkFactory(name: String, result: ClientModuleRegistrationResult) {

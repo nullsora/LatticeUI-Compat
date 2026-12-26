@@ -69,6 +69,8 @@ class JeiHostVisibilityTest {
         assertThrows(IllegalStateException::class.java) { visibility.synchronize(host) }
         assertEquals(1, native.cleared)
         assertFalse(visibility.isHidden(host))
+        assertTrue(visibility.allowParentSelection(host), "A failed visibility scope never overrides native focus")
+        assertTrue(visibility.allowParentSelection(null))
         repeat(3) { assertFalse(visibility.synchronize(host)) }
         assertEquals(1, native.cancellations)
     }

@@ -45,6 +45,10 @@ internal class JeiHostVisibility(
     fun isHidden(screen: Screen?): Boolean = !failed && !transitioning && hidden && owner === screen &&
         screen != null && presentation(screen) == kind && requested(kind)
 
+    /** .484 runs the saved selection after setScreen, possibly before a fresh sidebar frame. */
+    fun allowParentSelection(installed: Screen?): Boolean =
+        failed || transitioning || installed == null || !requested(presentation(installed))
+
     /** Native JEI already cancelled its controller. Never cancel a successor's input again. */
     fun nativeScreenChanged() {
         if (transitioning) return

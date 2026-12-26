@@ -99,7 +99,7 @@ internal class JeiFillButton(
         if (!supported || !eligible()) return false
         // JEI's input probe is not a server preview and must not even leave the page.
         if (!input.isSimulate) {
-            // JEI 456's mouse factory passes 0 modifiers, even on a Shift-click.
+            // Both supported mouse factories pass 0 modifiers, even on a Shift-click.
             val maximum = input.modifiers and GLFW.GLFW_MOD_SHIFT != 0 || shiftDown()
             open(if (maximum) RecipeFillAmount.MAXIMUM else RecipeFillAmount.SINGLE)
         }

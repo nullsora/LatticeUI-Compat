@@ -1,9 +1,11 @@
 package com.nullsora.latticeui_compat.integration.jei.visibility
 
+import com.nullsora.latticeui_compat.integration.jei.target.JeiVersion
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
+import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.InsnList
 import org.objectweb.asm.tree.InsnNode
 import org.objectweb.asm.tree.MethodInsnNode
@@ -13,6 +15,8 @@ import org.objectweb.asm.tree.VarInsnNode
 /** Fixed shipped class-byte contracts are supplemental, not an executed Mixin weave. */
 class JeiVisibilityLoadingTest {
     private fun bytes(name: String): ByteArray? = javaClass.classLoader.getResourceAsStream("$name.class")?.use { it.readBytes() }
+    private val installed = mezz.jei.api.IModPlugin::class.java.`package`.implementationVersion
+    private val selected = requireNotNull(JeiVersion.select(installed))
 
     @Test fun `only exact client version with the complete native contract is selected before linking targets`() {
         var reads = 0
@@ -21,17 +25,31 @@ class JeiVisibilityLoadingTest {
         assertFalse(JeiVisibilityContract.eligible(true, null, source))
         assertFalse(JeiVisibilityContract.eligible(true, "19.69.0.457", source))
         assertEquals(0, reads, "Side/mod/version failures must not request target bytes")
-        assertTrue(JeiVisibilityContract.eligible(true, "19.69.0.456", source))
-        assertFalse(JeiVisibilityContract.eligible(true, "19.69.0.456") { null })
+        assertTrue(JeiVisibilityContract.eligible(true, installed, source), installed)
+        assertFalse(JeiVisibilityContract.eligible(true, installed) { null })
+        val other = if (installed == "19.69.0.456") "19.76.1.484" else "19.69.0.456"
+        assertFalse(JeiVisibilityContract.eligible(true, other, source), "Never use the other version's original class group")
         val gui = JeiVisibilityContract.read(bytes(JeiVisibilityContract.GUI))
-        assertFalse(JeiVisibilityContract.validWoven(gui), "Original signatures are not inserted hook evidence")
+        assertFalse(JeiVisibilityContract.validWoven(gui, selected), "Original signatures are not inserted hook evidence")
         val frame = JeiVisibilityContract.method(gui, "updateOverlayProperties", JeiVisibilityContract.FRAME)
         val update = frame.instructions.filterIsInstance<MethodInsnNode>().last { it.owner == JeiVisibilityContract.UPDATER && it.name == "updateGuiProperties" }
         (update.previous as VarInsnNode).`var` = 3
         val changed = ClassWriter(0).also(gui::accept).toByteArray()
-        assertFalse(JeiVisibilityContract.eligible(true, JeiVisibilityContract.VERSION) {
+        assertFalse(JeiVisibilityContract.eligible(true, installed) {
             if (it == JeiVisibilityContract.GUI) changed else bytes(it)
         }, "Both native calls must read the same properties slot")
+    }
+
+    @Test fun `removing the capture or area reset edge rejects an otherwise intact native group`() {
+        for ((owner, call) in listOf("GuiInputController" to "clear", "GuiInputScene" to "resetInput")) {
+            val name = "mezz/jei/gui/input/$owner"
+            val node = JeiVisibilityContract.read(bytes(name))
+            val edge = node.methods.filter { it.name == "screenChanged" || it.name.startsWith("lambda\$resetInput") }
+                .flatMap { it.instructions.filterIsInstance<MethodInsnNode>() }.single { it.name == call }
+            edge.name = "missing"
+            val changed = ClassWriter(0).also(node::accept).toByteArray()
+            assertFalse(JeiVisibilityContract.eligible(true, installed) { if (it == name) changed else bytes(it) }, owner)
+        }
     }
 
     @Test fun `runtime witnesses never enable only the last sidebar in a frame`() {
@@ -45,7 +63,99 @@ class JeiVisibilityLoadingTest {
         assertTrue(evidence.beginFrame(), "Only the next stable boundary may enable the whole group")
     }
 
+    @Test fun `complete callback group still requires matching early and runtime versions`() {
+        val nodes = JeiVisibilityContract.TARGETS.mapIndexed { index, name ->
+            when (name) {
+                JeiVisibilityContract.GUI -> projectedGui()
+                else -> {
+                    val node = JeiVisibilityContract.read(bytes(name))
+                    val mixin = JeiVisibilityContract.read(bytes("com/nullsora/latticeui_compat/mixin/${JeiVisibilityContract.MIXINS[index]}"))
+                    val handler = mixin.methods.single { it.name.startsWith("latticeuiCompat\$") }
+                    node.methods.add(handler)
+                    val method = when (name) {
+                        JeiVisibilityContract.INPUT -> JeiVisibilityContract.method(node, "onGuiChanged", "()V")
+                        JeiVisibilityContract.EVENTS -> JeiVisibilityContract.method(node, "<init>", JeiVisibilityContract.CONSTRUCTOR)
+                        else -> JeiVisibilityContract.method(node, "lambda\$new\$0", JeiVisibilityContract.GETTER)
+                    }
+                    val opcode = if (handler.access and Opcodes.ACC_STATIC != 0) Opcodes.INVOKESTATIC else Opcodes.INVOKESPECIAL
+                    method.instructions.insertBefore(method.instructions.last, MethodInsnNode(opcode, name, handler.name, handler.desc, false))
+                    node
+                }
+            }
+        }
+        // Isolate the process-lifetime failure latch. Only call-edge projections, not a Mixin runtime.
+        val name = JeiVisibilityWeave::class.java.name
+        val latch = isolated(setOf(name), listOf("mezz.jei.")).loadClass(name)
+        val healthy = latch.getMethod("healthy")
+        val confirm = latch.getMethod("confirm", String::class.java)
+        val check = latch.getMethod("check", ClassNode::class.java)
+        latch.getMethod("select", JeiVersion::class.java).invoke(null, selected)
+        nodes.forEach { check.invoke(null, it) }
+        assertEquals(false, healthy.invoke(null))
+        assertEquals(true, confirm.invoke(null, installed))
+        if (selected == JeiVersion.V484) {
+            assertEquals(false, healthy.invoke(null), "The five shared targets alone cannot authorize .484")
+            check.invoke(null, projectedRecipes())
+        }
+        assertEquals(true, healthy.invoke(null))
+        val other = if (selected == JeiVersion.V456) "19.76.1.484" else "19.69.0.456"
+        assertEquals(false, confirm.invoke(null, other))
+        assertEquals(false, healthy.invoke(null))
+        assertEquals(false, confirm.invoke(null, installed), "No retries after inconsistent metadata")
+    }
+
+    @Test fun `recipe restoration requires the saved slot and returned wrapper before navigation`() {
+        val original = JeiVisibilityContract.read(bytes(JeiVisibilityContract.RECIPES))
+        if (selected == JeiVersion.V456) {
+            assertFalse(JeiVisibilityContract.validOriginal(original, JeiVersion.V484))
+            assertTrue(JeiVisibilityContract.eligible(true, installed) { if (it == original.name) error("Unexpected .484 dependency") else bytes(it) })
+            return
+        }
+        assertFalse(JeiVisibilityContract.validWoven(original, selected))
+        val close = JeiVisibilityContract.method(original, "onClose", "()V")
+        close.instructions.filterIsInstance<MethodInsnNode>().single { it.name == "run" }.name = "changed"
+        val changed = ClassWriter(0).also(original::accept).toByteArray()
+        assertFalse(JeiVisibilityContract.eligible(true, installed) { if (it == original.name) changed else bytes(it) })
+        val recipes = projectedRecipes()
+        assertTrue(JeiVisibilityContract.validWoven(recipes, selected))
+        val woven = JeiVisibilityContract.method(recipes, "onClose", "()V")
+        val write = woven.instructions.filterIsInstance<VarInsnNode>().last { it.opcode == Opcodes.ASTORE }
+        write.`var` = 2
+        assertFalse(JeiVisibilityContract.validWoven(recipes, selected))
+        write.`var` = 1
+        val handler = recipes.methods.single { it.name.endsWith("\$parentSelection") }
+        val hook = handler.instructions.filterIsInstance<MethodInsnNode>().single { it.name == "parentSelection" }
+        handler.instructions.insert(hook, InsnList().apply {
+            add(InsnNode(Opcodes.POP))
+            add(VarInsnNode(Opcodes.ALOAD, 1))
+        })
+        assertFalse(JeiVisibilityContract.validWoven(recipes, selected), "The handler must return the wrapped selection")
+    }
+
+    private fun projectedRecipes(): ClassNode {
+        val node = JeiVisibilityContract.read(bytes(JeiVisibilityContract.RECIPES))
+        val mixin = JeiVisibilityContract.read(bytes("com/nullsora/latticeui_compat/mixin/JeiRecipesGuiMixin"))
+        val handler = mixin.methods.single { it.name.endsWith("\$parentSelection") }
+        node.methods.add(handler)
+        val close = JeiVisibilityContract.method(node, "onClose", "()V")
+        close.instructions.insert(close.instructions.single { it.opcode == Opcodes.ASTORE }, InsnList().apply {
+            add(VarInsnNode(Opcodes.ALOAD, 0))
+            add(VarInsnNode(Opcodes.ALOAD, 1))
+            add(MethodInsnNode(Opcodes.INVOKESPECIAL, node.name, handler.name, handler.desc, false))
+            add(VarInsnNode(Opcodes.ASTORE, 1))
+        })
+        return node
+    }
+
     @Test fun `post checker requires a real slot write before both native consumers`() {
+        val gui = projectedGui()
+        val frame = JeiVisibilityContract.method(gui, "updateOverlayProperties", JeiVisibilityContract.FRAME)
+        assertTrue(JeiVisibilityContract.validWoven(gui, selected))
+        frame.instructions.remove(frame.instructions.filterIsInstance<VarInsnNode>().single { it.opcode == Opcodes.ASTORE && it.`var` == 2 })
+        assertFalse(JeiVisibilityContract.validWoven(gui, selected), "A present handler without the slot write cannot authorize hiding")
+    }
+
+    private fun projectedGui(): ClassNode {
         val gui = JeiVisibilityContract.read(bytes(JeiVisibilityContract.GUI))
         val mixin = JeiVisibilityContract.read(bytes("com/nullsora/latticeui_compat/mixin/JeiGuiEventHandlerMixin"))
         val frame = JeiVisibilityContract.method(gui, "updateOverlayProperties", JeiVisibilityContract.FRAME)
@@ -74,9 +184,7 @@ class JeiVisibilityLoadingTest {
             if (source.name.endsWith("\$properties")) frame.instructions.insert(code)
             else frame.instructions.insertBefore(frame.instructions.last { it.opcode == Opcodes.RETURN }, code)
         }
-        assertTrue(JeiVisibilityContract.validWoven(gui))
-        frame.instructions.remove(frame.instructions.filterIsInstance<VarInsnNode>().single { it.opcode == Opcodes.ASTORE && it.`var` == 2 })
-        assertFalse(JeiVisibilityContract.validWoven(gui), "A present handler without the slot write cannot authorize hiding")
+        return gui
     }
 
     @Test fun `early plugin common config and unselected observer never link forbidden optional types`() {

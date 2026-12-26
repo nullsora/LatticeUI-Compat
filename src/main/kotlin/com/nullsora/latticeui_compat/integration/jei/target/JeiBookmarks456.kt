@@ -15,7 +15,7 @@ import mezz.jei.gui.overlay.elements.RecipeBookmarkElement
 import net.minecraft.client.gui.GuiGraphics
 import java.util.IdentityHashMap
 
-/** Fixed .456 native data Adapter. Only the owning runtime facade controls client lifetime. */
+/** The .456 native list protocol is shared by .484. The runtime facade owns client lifetime. */
 internal class JeiBookmarks456(runtime: IJeiRuntime, private val bindingGeneration: Long) : JeiBookmarks {
     private var runtime: IJeiRuntime? = runtime
     private var current: BookmarkSnapshot? = null

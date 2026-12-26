@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import com.nullsora.latticeui.api.LayoutKind;
+import com.nullsora.latticeui.client.host.LatticeInventoryScreen;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.gui.bookmarks.IBookmark;
 import mezz.jei.gui.ghost.GhostIngredientDrag;
@@ -32,6 +33,13 @@ import mezz.jei.gui.ghost.GhostIngredientReturning;
 import mezz.jei.gui.input.ClientInputHandler;
 import mezz.jei.gui.input.GuiInputController;
 import mezz.jei.gui.input.GuiInputScene;
+import mezz.jei.gui.input.InputArea;
+import mezz.jei.gui.input.IClickableIngredientInternal;
+import mezz.jei.gui.overlay.elements.IElement;
+import mezz.jei.gui.overlay.ingredients.IIngredientListOverlayContents;
+import mezz.jei.common.input.IInputTarget;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import mezz.jei.gui.input.InputCommands;
 import mezz.jei.gui.input.ITextInputHandler;
 import mezz.jei.gui.overlay.bookmarks.BookmarkDragManager;
@@ -43,8 +51,96 @@ import org.junit.jupiter.api.Test;
 import sun.misc.Unsafe;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real .456 controller, capture.cancel, preview and ghost list. No GLFW/Minecraft instance or weave. */
+/** Real controller, capture.cancel, preview and ghost list. No GLFW or weave. */
 class JeiNativeCancellationTest {
+    private static final boolean GRID_FOCUS = "19.76.1.484".equals(GuiInputScene.class.getPackage().getImplementationVersion());
+
+    private static GuiInputScene scene(Object focus, InputArea... areas) throws Exception {
+        if (!GRID_FOCUS) return GuiInputScene.class.getConstructor(InputArea[].class).newInstance((Object) areas);
+        return GuiInputScene.class.getConstructor(focus.getClass(), InputArea[].class).newInstance(focus, areas);
+    }
+
+    @Test void recipeGridRestorationIsBlockedOnlyForAnInstalledHostRequestingHiding() throws Exception {
+        if (!GRID_FOCUS) {
+            assertThrows(NoSuchMethodException.class, () -> IngredientListOverlay.class.getMethod("captureKeyboardSelection"));
+            return;
+        }
+        var keyboard = Class.forName("mezz.jei.gui.input.focus.GuiKeyboardFocus").getConstructor().newInstance();
+        var overlay = allocate(RightEdge.class);
+        var grid = new FocusTarget();
+        var item = (IElement<?>) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{IElement.class},
+            (p, m, a) -> { throw new AssertionError(m); });
+        var selected = Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{IClickableIngredientInternal.class},
+            (p, m, a) -> { assertEquals("getElement", m.getName()); return item; });
+        var contents = Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{IIngredientListOverlayContents.class},
+            (p, m, a) -> switch (m.getName()) {
+                case "getKeyboardFocusedIngredients" -> Stream.of(selected);
+                case "selectKeyboardIngredient" -> { assertSame(item, a[0]); yield true; }
+                default -> throw new AssertionError(m);
+            });
+        set(IngredientListOverlay.class, overlay, "keyboardFocus", keyboard);
+        set(IngredientListOverlay.class, overlay, "keyboardNavigation", grid);
+        set(IngredientListOverlay.class, overlay, "contents", contents);
+        var client = allocate(Minecraft.class);
+        var old = Minecraft.getInstance();
+        try {
+            set(Minecraft.class, null, "instance", client);
+            // Native return can install a fresh inventory. Only focus is exercised, not a Menu or layout.
+            var parent = allocate(LatticeInventoryScreen.class);
+            var successor = allocate(LatticeInventoryScreen.class);
+            Screen recipes = new Screen(Component.empty()) {}, replacement = new Screen(Component.empty()) {};
+            var controller = new GuiInputController(scene(keyboard), new InputCommands(), null, null);
+            record Return(Screen installed, LayoutKind active, boolean backpack, boolean shared, boolean restore) {}
+            for (var outcome : List.of(
+                new Return(parent, LayoutKind.BACKPACK, false, false, true),
+                new Return(successor, LayoutKind.BACKPACK, false, false, true),
+                new Return(successor, LayoutKind.BACKPACK, true, false, false),
+                new Return(parent, LayoutKind.BACKPACK, true, false, false),
+                new Return(recipes, null, true, true, true), // Cancelled
+                new Return(replacement, null, true, true, true),
+                new Return(successor, null, true, true, true), // Not attached
+                new Return(replacement, LayoutKind.SHARED_OVERLAY, true, false, true),
+                new Return(replacement, LayoutKind.SHARED_OVERLAY, false, true, false))) {
+                var installed = outcome.installed();
+                var visibility = new JeiHostVisibility(s -> s == client.screen && s == installed ? outcome.active() : null,
+                    () -> new JeiVisibilitySettings(outcome.backpack(), outcome.shared()), nullSidebar());
+                client.screen = parent;
+                var restore = (Runnable) IngredientListOverlay.class.getMethod("captureKeyboardSelection").invoke(overlay);
+                client.screen = recipes;
+                controller.screenChanged();
+                client.screen = installed;
+                var original = new FocusTarget();
+                installed.setFocused(original);
+                if (visibility.allowParentSelection(client.screen)) restore.run();
+                if (outcome.restore()) {
+                    assertSame(grid, installed.getFocused(), "Keep JEI's own behavior outside hidden hosts");
+                    assertTrue(grid.isFocused());
+                    controller.screenChanged();
+                    assertSame(original, installed.getFocused(), "Native clear restores the suspended parent focus");
+                } else {
+                    assertSame(original, installed.getFocused(), "Hidden host must not regain JEI grid focus");
+                }
+                assertFalse(grid.isFocused());
+            }
+        } finally {
+            set(Minecraft.class, null, "instance", old);
+        }
+    }
+
+    private static NativeJeiSidebar nullSidebar() {
+        return new NativeJeiSidebar() {
+            public void cancelInput() { fail("No synthetic page transition"); }
+            public void clearTransient() { fail("No synthetic page transition"); }
+            public void refresh(Screen screen, boolean hidden) { fail("No candidate refresh"); }
+        };
+    }
+
+    private static final class FocusTarget implements GuiEventListener {
+        private boolean focused;
+        public boolean isFocused() { return focused; }
+        public void setFocused(boolean value) { focused = value; }
+    }
+
     @Test void activeNativeBookmarkDragRestoresVisibilityAndPageButtonsWithoutDroppingOrMoving() throws Exception {
         BookmarkEdge edge = allocate(BookmarkEdge.class);
         edge.cache = new GuiPropertiesCache<>(screen -> null);
@@ -100,7 +196,18 @@ class JeiNativeCancellationTest {
         AtomicInteger canceled = new AtomicInteger(), completed = new AtomicInteger(), focus = new AtomicInteger();
         ITextInputHandler editor = (ITextInputHandler) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{ITextInputHandler.class},
             (p, m, a) -> { if (m.getName().equals("clearFocus")) { focus.incrementAndGet(); return null; } throw new AssertionError(m); });
-        GuiInputController controller = new GuiInputController(new GuiInputScene(), new InputCommands(), editor, null);
+        var resets = new AtomicInteger();
+        var controls = (IInputTarget) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{IInputTarget.class},
+            (p, m, a) -> { if (m.getName().equals("resetInput")) { resets.incrementAndGet(); return null; } throw new AssertionError(m); });
+        InputArea area = InputArea.builder("sidebar", (x, y) -> true).controls(controls).build();
+        Object keyboard = null;
+        if (GRID_FOCUS) {
+            keyboard = Class.forName("mezz.jei.gui.input.focus.GuiKeyboardFocus").getConstructor().newInstance();
+            GuiEventListener grid = (GuiEventListener) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{GuiEventListener.class},
+                (p, m, a) -> { assertEquals("setFocused", m.getName()); assertEquals(false, a[0]); focus.incrementAndGet(); return null; });
+            set(keyboard.getClass(), keyboard, "focused", grid);
+        }
+        GuiInputController controller = new GuiInputController(scene(keyboard, area), new InputCommands(), editor, null);
         ClientInputHandler handler = new ClientInputHandler(controller, null);
         BookmarkPreviewTooltipController preview = new BookmarkPreviewTooltipController(null, null);
         var tooltip = BookmarkPreviewTooltipController.class.getDeclaredField("activeTooltip");
@@ -118,6 +225,7 @@ class JeiNativeCancellationTest {
             });
         visibility.synchronize(host);
         var key = InputConstants.Type.MOUSE.getOrCreate(0);
+        if (GRID_FOCUS) set(ClientInputHandler.class, handler, "characterSuppressionKey", key);
         IInputInteraction interaction = new IInputInteraction() {
             @Override public void complete(UserInput input) { completed.incrementAndGet(); }
             @Override public void cancel() { canceled.incrementAndGet(); }
@@ -132,6 +240,11 @@ class JeiNativeCancellationTest {
         for (int i = 0; i < 5; i++) visibility.synchronize(host);
         assertEquals(2, canceled.get(), "Both native interaction and ingredient-drag captures cancel");
         assertEquals(1, focus.get());
+        assertEquals(1, resets.get());
+        if (GRID_FOCUS) {
+            assertNull(get(keyboard.getClass(), keyboard, "focused"));
+            assertNull(get(ClientInputHandler.class, handler, "characterSuppressionKey"));
+        }
         assertFalse(preview.isVisible());
         assertFalse(handler.onGuiMouseReleased(host, new UserInput(key, 0, 0, 0, InputPhase.RELEASE)));
         assertEquals(0, completed.get());
@@ -206,6 +319,7 @@ class JeiNativeCancellationTest {
         GuiPropertiesCache<Screen> cache;
         Runnable changed;
         private RightEdge() { super(null, null, null, null, null, null, null, null, null, null, null); }
+        @Override public boolean isListDisplayed() { return true; } // Cached visible until next refresh.
         @Override public IScreenPropertiesUpdater getScreenPropertiesUpdater() { return cache.createUpdater(changed); }
     }
     private static void set(Class<?> owner, Object value, String name, Object data) throws Exception {

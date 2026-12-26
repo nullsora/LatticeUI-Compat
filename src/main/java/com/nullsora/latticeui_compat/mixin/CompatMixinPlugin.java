@@ -2,6 +2,7 @@ package com.nullsora.latticeui_compat.mixin;
 
 import com.nullsora.latticeui_compat.integration.curios.binding.CuriosVersions;
 import com.nullsora.latticeui_compat.integration.curios.target.CuriosSourceHooks;
+import com.nullsora.latticeui_compat.integration.jei.target.JeiVersion;
 import com.nullsora.latticeui_compat.integration.jei.visibility.JeiVisibilityContract;
 import com.nullsora.latticeui_compat.integration.jei.visibility.JeiVisibilityWeave;
 import java.nio.file.Files;
@@ -17,7 +18,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /** No Kotlin, Minecraft or JEI class linking on the early Mixin loading path. */
 public final class CompatMixinPlugin implements IMixinConfigPlugin {
-    private boolean selected;
+    private JeiVersion selected;
     private boolean curiosSelected;
     @Override public void onLoad(String mixinPackage) {
         curiosSelected = CuriosVersions.SELECTION.select(curiosVersion());
@@ -27,11 +28,11 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
             if (file == null) return;
             String version = file.getMods().stream().filter(m -> m.getModId().equals("jei"))
                 .map(m -> m.getVersion().toString()).findFirst().orElse(null);
-            selected = JeiVisibilityContract.eligible(true, version, name -> {
+            if (JeiVisibilityContract.eligible(true, version, name -> {
                 try { return Files.readAllBytes(file.getFile().findResource(name + ".class")); }
                 catch (Exception failure) { return null; }
-            });
-            if (!selected) JeiVisibilityWeave.fail("Unsupported JEI version or incomplete original signature group: " + version);
+            })) selected = JeiVersion.select(version);
+            else JeiVisibilityWeave.fail("Unsupported JEI version or incomplete original signature group: " + version);
         } catch (RuntimeException | LinkageError failure) {
             JeiVisibilityWeave.fail("Early loader metadata unavailable: " + failure);
         } finally { JeiVisibilityWeave.select(selected); }
@@ -48,18 +49,19 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
     }
     @Override public List<String> getMixins() {
         var mixins = new ArrayList<String>();
-        if (selected) mixins.addAll(JeiVisibilityContract.MIXINS);
+        if (selected != null) mixins.addAll(JeiVisibilityContract.MIXINS);
+        if (selected == JeiVersion.V484) mixins.add("JeiRecipesGuiMixin");
         if (curiosSelected) mixins.addAll(List.of("CuriosSourceHandlerMixin", "CuriosSourceShrinkMixin", "CuriosSourceReplaceMixin",
             "CuriosStacksObservation", "CuriosAttachmentObservation", "CuriosActiveStatesMixin"));
         return mixins;
     }
     private static boolean curiosMixin(String name) { return name.startsWith("com.nullsora.latticeui_compat.mixin.Curios"); }
     @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return curiosMixin(mixinClassName) ? curiosSelected : selected;
+        return curiosMixin(mixinClassName) ? curiosSelected : selected != null;
     }
     @Override public void preApply(String target, ClassNode node, String mixin, IMixinInfo info) {
         if (curiosMixin(mixin)) return;
-        if (!JeiVisibilityContract.validOriginal(node)) JeiVisibilityWeave.fail("Transformed target signature changed: " + target);
+        if (!JeiVisibilityContract.validOriginal(node, selected)) JeiVisibilityWeave.fail("Transformed target signature changed: " + target);
     }
     @Override public void postApply(String target, ClassNode node, String mixin, IMixinInfo info) {
         if (!curiosMixin(mixin)) {

@@ -3,7 +3,6 @@ package com.nullsora.latticeui_compat.integration.jei.binding
 import com.nullsora.latticeui_compat.integration.jei.target.JeiQueries
 import com.nullsora.latticeui_compat.integration.jei.target.RuntimeJeiBookmarks
 
-import mezz.jei.api.IModPlugin
 import mezz.jei.api.JeiPlugin
 import mezz.jei.api.gui.handlers.IGlobalGuiHandler
 import mezz.jei.api.registration.IAdvancedRegistration
@@ -15,7 +14,7 @@ import com.nullsora.latticeui.api.client.ClientNativeTextFocus
 
 /** Loaded by JEI's client plugin scan only; deliberately not referenced by the common @Mod. */
 @JeiPlugin
-class LatticeUIJeiPlugin(private val extraAreas: IGlobalGuiHandler = JeiExtraAreas()) : IModPlugin {
+class LatticeUIJeiPlugin(private val extraAreas: IGlobalGuiHandler = JeiExtraAreas()) : JeiRefreshPlugin {
     private var textFocus: AutoCloseable? = null
     private var fillButtons: JeiFillButtons? = null
     override fun getPluginUid(): ResourceLocation = ResourceLocation.fromNamespaceAndPath("latticeui_compat", "independent_queries")

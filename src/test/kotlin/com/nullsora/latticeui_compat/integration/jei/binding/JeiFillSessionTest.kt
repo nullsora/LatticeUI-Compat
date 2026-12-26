@@ -1,5 +1,6 @@
 package com.nullsora.latticeui_compat.integration.jei.binding
 
+import com.mojang.blaze3d.platform.InputConstants
 import com.nullsora.latticeui.api.client.commands.CommandRequestId
 import com.nullsora.latticeui.api.client.commands.CommandSubmission
 import com.nullsora.latticeui.api.commands.CommandFinal
@@ -12,9 +13,26 @@ import mezz.jei.common.input.InputPhase
 import mezz.jei.common.input.UserInput
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.lwjgl.glfw.GLFW
 import java.util.UUID
 
 class JeiFillSessionTest {
+    @Test fun `keyboard presses retain native Shift and a mouse simulation never consults held keys`() {
+        val opened = mutableListOf<RecipeFillAmount>()
+        var reads = 0
+        val button = JeiFillButton(true, { true }, { reads++; false }, opened::add)
+        val enter = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_ENTER)
+        val probe = UserInput.fromVanilla(4.0, 5.0, 0, InputPhase.PRESS).orElseThrow()
+        assertEquals(0, probe.modifiers)
+        assertTrue(button.onPress(probe))
+        assertEquals(0, reads)
+        assertTrue(opened.isEmpty())
+        assertTrue(button.onPress(UserInput(enter, 4.0, 5.0, GLFW.GLFW_MOD_SHIFT, InputPhase.PRESS)))
+        assertEquals(0, reads, "The keyboard modifier must suffice without GLFW state")
+        assertTrue(button.onPress(UserInput(enter, 4.0, 5.0, GLFW.GLFW_MOD_CONTROL, InputPhase.PRESS)))
+        assertEquals(listOf(RecipeFillAmount.MAXIMUM, RecipeFillAmount.SINGLE), opened)
+    }
+
     @Test fun `JEI mouse probe is inert and release reads held Shift and rechecks the page`() {
         var live = true
         var shift = false

@@ -5,7 +5,6 @@ import mezz.jei.api.gui.builder.ITooltipBuilder
 import mezz.jei.api.ingredients.ITypedIngredient
 import mezz.jei.api.recipe.RecipeIngredientRole
 import mezz.jei.api.runtime.IJeiRuntime
-import mezz.jei.common.gui.JeiTooltip
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphics
@@ -13,7 +12,6 @@ import net.minecraft.network.Connection
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.TooltipFlag
-import net.neoforged.fml.ModList
 import org.slf4j.LoggerFactory
 import java.lang.ref.WeakReference
 import java.lang.reflect.InaccessibleObjectException
@@ -29,7 +27,7 @@ enum class QueryClientRequirement { PLAYER, LEVEL, PACKET_LISTENER }
 
 data class QueryBridgeFailure(val code: QueryFailureCode, val detail: String) {
     val recovery: String get() = when (code) {
-        QueryFailureCode.UNSUPPORTED_VERSION -> "Use exactly candidate 19.69.0.456 and restart; this is not a certified version list."
+        QueryFailureCode.UNSUPPORTED_VERSION -> "Use an exact candidate (${JeiVersion.entries.joinToString { it.version }}) and restart; these are not certified versions."
         QueryFailureCode.UNKNOWN_RUNTIME, QueryFailureCode.UNKNOWN_BACKEND -> "Requires the native candidate runtime/backend, then a new binding (rejoin/restart)."
         QueryFailureCode.ACCESS_UNAVAILABLE -> "Requires legal reflection access in the actual loader environment and a new binding; no module-access bypass is attempted."
         else -> "Requires a new JEI runtime binding (rejoin/restart); the native sidebar is not disabled."
@@ -118,7 +116,7 @@ sealed interface EntryCallResult<out T> {
  * dispatch must advance the shared token before querying or using a previous snapshot.
  * Same-tick identical raw queries share a bounded immutable list. Native dirty refresh is still
  * performed before each uncached query. This is not an optimized change-detection claim.
- * .456 config listeners refresh native dirty indexes/sort; ResourceReloadHandler rebuilds its
+ * JEI config listeners refresh native dirty indexes/sort; ResourceReloadHandler rebuilds its
  * native filter for language/resources. We additionally sweep native visibility once per tick.
  * Metrics retain functional counters. Uncollected elapsed time is null, not zero. Optional
  * UI timing belongs to the core diagnostic scope, not an always-on target clock; readiness
@@ -128,7 +126,6 @@ sealed interface EntryCallResult<out T> {
  * this object. Helpers resolve the current binding per call and never return a raw renderer.
  */
 object JeiQueries {
-    const val CANDIDATE_VERSION = "19.69.0.456"
     /** UTF-16 units; the browser's declared setting must use this bound, never truncate input. */
     const val MAX_QUERY_LENGTH = 1024
     private const val MAX_CACHED_QUERIES = 32
@@ -152,16 +149,20 @@ object JeiQueries {
         val adapter: JeiQueryAdapter456,
         val connection: Any,
         val transport: Connection,
-    )
+        val version: JeiVersion,
+    ) {
+        var awaitingRefresh = false
+    }
 
     /** At most one strong staged runtime; no strong level/player references or reflection handles. */
     private class PendingBinding(
         val runtime: IJeiRuntime,
+        val version: JeiVersion,
         val transport: Connection?,
         val level: WeakReference<Any>?,
     )
 
-    internal fun bind(runtime: IJeiRuntime) {
+    internal fun bind(runtime: IJeiRuntime, installed: () -> String = ::installedJeiVersion) {
         // Repeated callbacks for a failed identity must not retry/reflood logs every frame.
         if (identity?.get() === runtime) return
         release()
@@ -170,10 +171,10 @@ object JeiQueries {
         try {
             val client = Minecraft.getInstance()
             if (!client.isSameThread) throw QueryBridgeException(QueryFailureCode.WRONG_THREAD, "JEI runtime callback was not on the client thread")
-            val version = ModList.get().getModContainerById("jei").map { it.modInfo.version.toString() }.orElse("missing")
-            if (version != CANDIDATE_VERSION) {
-                throw QueryBridgeException(QueryFailureCode.UNSUPPORTED_VERSION, "Only candidate $CANDIDATE_VERSION is probed; installed: $version")
-            }
+            val actual = installed()
+            val version = JeiVersion.select(actual)
+                ?: throw QueryBridgeException(QueryFailureCode.UNSUPPORTED_VERSION, "Unsupported JEI version: $actual")
+            logger.info("Selected independent query adapter for JEI {}; awaiting runtime checks", actual)
             // Pinned JeiStarter.start checks level, but not player before Sending Runtime.
             // Normal NeoForge login initializes player before LoggingIn; this is not an API
             // guarantee for every restart/callback. Defer missing environment, not real faults.
@@ -188,7 +189,7 @@ object JeiQueries {
                 unbind()
                 return
             }
-            pendingBinding = PendingBinding(runtime, transport, level?.let { WeakReference<Any>(it) })
+            pendingBinding = PendingBinding(runtime, version, transport, level?.let { WeakReference<Any>(it) })
             resumePending(client)
         } catch (error: Throwable) {
             if (identity?.get() === runtime && runtimeGeneration == expectedGeneration) disable(error)
@@ -227,7 +228,7 @@ object JeiQueries {
         try {
             val adapter = JeiQueryAdapter456(pending.runtime)
             val connection = checkNotNull(listener)
-            val current = Binding(pending.runtime, adapter, connection, connection.getConnection())
+            val current = Binding(pending.runtime, adapter, connection, connection.getConnection(), pending.version)
             val probe = adapter.compareNative()
             // Synchronous native helpers may reenter plugin lifecycle callbacks.
             if (identity?.get() !== pending.runtime || runtimeGeneration != expectedGeneration || bridgeState !is QueryBridgeState.Probing) return
@@ -237,7 +238,7 @@ object JeiQueries {
             }
             binding = current
             bridgeState = QueryBridgeState.Ready(stamp(), probe)
-            logger.info("JEI independent query binding probe passed: candidate={}, entries={}, nanos={}; client behavior/reload/page-return validation still required", CANDIDATE_VERSION, probe.entryCount, probe.elapsedNanos ?: "not_collected")
+            logger.info("JEI independent query binding probe passed: candidate={}, entries={}, nanos={}; client behavior/reload/page-return validation still required", pending.version.version, probe.entryCount, probe.elapsedNanos ?: "not_collected")
         } catch (error: Throwable) {
             if (identity?.get() === pending.runtime && runtimeGeneration == expectedGeneration) disable(error)
             else rethrowFatal(error)
@@ -294,6 +295,23 @@ object JeiQueries {
         dataRevision++
         val ready = bridgeState as? QueryBridgeState.Ready ?: return
         bridgeState = ready.copy(stamp = stamp())
+    }
+
+    /** The apply listener may run before JEI rebuilds the same filter's engine. */
+    internal fun resourcesReloaded() {
+        requireClientThread()
+        val current = currentBinding() ?: return
+        current.awaitingRefresh = current.version == JeiVersion.V484
+        invalidate()
+    }
+
+    /** Only discard snapshots actually materialized in the gap. Never re-run a search here. */
+    fun runtimeRefreshed() {
+        if (binding?.awaitingRefresh != true) return
+        requireClientThread()
+        val current = currentBinding() ?: return
+        current.awaitingRefresh = false
+        if (results.isNotEmpty()) invalidate()
     }
 
     fun query(rawText: String): QueryResult {
@@ -415,7 +433,7 @@ object JeiQueries {
         show(current.runtime, ingredient, action)
     }
 
-    /** Fixed .456 rich tooltip, built and drawn in this same guarded call, never retained. */
+    /** Native rich tooltip, built and drawn in this same guarded call, never retained. */
     fun drawTooltip(result: QueryResult.Ready, index: Int, graphics: GuiGraphics, screenX: Int, screenY: Int): EntryCallResult<Unit> = entryCall(result, index) { current, ingredient ->
         drawTooltip(current.runtime, ingredient, graphics, screenX, screenY) { currentBinding() === current && result.stamp == stamp() }
     }

@@ -10,12 +10,28 @@ import com.nullsora.latticeui_compat.client.CompatConfigScreen
 import com.nullsora.latticeui_compat.client.CompatJeiVisibilityEvents
 import net.neoforged.bus.api.BusBuilder
 
-/** Compiled callbacks, exact .456 callsites and client registration. NOT an executed Mixin weave. */
+/** Compiled callbacks, versioned callsites and client registration. NOT an executed Mixin weave. */
 class JeiVisibilityWiringTest {
     private fun node(name: String) = javaClass.classLoader.getResourceAsStream("$name.class")!!.use {
         JeiVisibilityContract.read(it.readBytes())
     }
     private fun values(annotation: AnnotationNode) = annotation.values.chunked(2).associate { it[0] as String to it[1] }
+
+    @Test fun `recipe selection mixin wraps only the saved Runnable store on close`() {
+        val mixin = node("com/nullsora/latticeui_compat/mixin/JeiRecipesGuiMixin")
+        val target = values(mixin.invisibleAnnotations.single { it.desc.endsWith("/Mixin;") })
+        assertEquals(listOf("mezz.jei.gui.recipes.RecipesGui"), target["targets"])
+        assertEquals(false, target["remap"])
+        val modifier = mixin.methods.single { it.name.endsWith("\$parentSelection") }
+        assertEquals("(Ljava/lang/Runnable;)Ljava/lang/Runnable;", modifier.desc)
+        val annotation = values(modifier.visibleAnnotations.single { it.desc.endsWith("/ModifyVariable;") })
+        assertEquals(listOf("onClose()V"), annotation["method"])
+        assertEquals("STORE", values(annotation["at"] as AnnotationNode)["value"])
+        assertEquals(1, annotation["index"])
+        assertNotEquals(true, annotation["argsOnly"])
+        assertEquals(0, annotation["require"])
+        assertEquals(false, annotation["remap"])
+    }
 
     @Test fun `mixins are optional and only the early plugin can select the entire group`() {
         val config = javaClass.getResourceAsStream("/latticeui_compat.mixins.json")!!.reader().use { JsonParser.parseReader(it).asJsonObject }

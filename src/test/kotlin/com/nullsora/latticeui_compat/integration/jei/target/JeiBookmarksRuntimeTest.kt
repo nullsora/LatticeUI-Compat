@@ -7,6 +7,21 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class JeiBookmarksRuntimeTest {
+    @Test fun `only both exact endpoints reach native bookmark data`() {
+        for (version in listOf("19.69.0.456", "19.76.1.484", "19.76.1.484-beta", "19.76.1.483", "", "missing")) {
+            val environment = ClientEdge().apply { playerReady = true; installedVersion = version }
+            val bookmarks = JeiBookmarkRuntime(environment)
+            bookmarks.onRuntimeAvailable(JeiBookmarksNativeFixture.recipeThenMaterial())
+            if (version == "19.69.0.456" || version == "19.76.1.484") {
+                assertInstanceOf(BookmarkRead.Ready::class.java, bookmarks.read(), version)
+            } else {
+                assertInstanceOf(BookmarkState.Unavailable::class.java, bookmarks.state(), version)
+                assertEquals(0, environment.observations)
+            }
+            bookmarks.close()
+        }
+    }
+
     @Test
     fun `runtime waits for the same client's player then exposes bookmarks without a query probe`() {
         val environment = ClientEdge()

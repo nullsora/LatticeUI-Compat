@@ -42,7 +42,6 @@ import mezz.jei.gui.bookmarks.RecipeBookmark;
 import mezz.jei.gui.config.IBookmarkConfig;
 import mezz.jei.gui.overlay.bookmarks.BookmarkOverlay;
 import mezz.jei.gui.overlay.elements.IElement;
-import mezz.jei.library.runtime.JeiRuntime;
 import mezz.jei.library.focus.FocusFactory;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.RegistryAccess;
@@ -209,7 +208,7 @@ public final class JeiBookmarksNativeFixture {
         list.addSourceListChangedListener(() -> events.add("changed"));
         BookmarkManager manager = new BookmarkManager(list, factory, null, null, ingredients, null);
         // Skip only the SDK overlay's unrelated widget/graphics constructor. The object and
-        // getBookmarkList method are the real .456 class, not a replacement SDK or target seam.
+        // getBookmarkList method are the real native class, not a replacement SDK or target seam.
         var unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
         Unsafe unsafe = (Unsafe) unsafeField.get(null);
@@ -245,7 +244,7 @@ public final class JeiBookmarksNativeFixture {
                 if (method.getName().equals("getFocusFactory")) return focusFactory;
                 throw new AssertionError("Unexpected JEI helper call: " + method);
             });
-        IJeiRuntime runtime = new JeiRuntime(null, ingredients, mappings, helpers, null, null, null, null, overlay, manager, recipesGui, null, null);
+        IJeiRuntime runtime = NativeJeiRuntime.create(ingredients, mappings, helpers, overlay, manager, recipesGui, null);
         return new NativeData(runtime, list, events, saves, pages, keys, draws, icons, config, tooltips, focuses, rendererEdge);
     }
 

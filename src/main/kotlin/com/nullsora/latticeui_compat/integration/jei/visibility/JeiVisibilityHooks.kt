@@ -2,6 +2,7 @@ package com.nullsora.latticeui_compat.integration.jei.visibility
 
 import com.nullsora.latticeui.api.client.ClientHostPresentation
 import com.nullsora.latticeui_compat.client.CompatClientConfig
+import com.nullsora.latticeui_compat.integration.jei.target.installedJeiVersion
 import mezz.jei.api.gui.handlers.IGuiProperties
 import mezz.jei.api.runtime.IScreenHelper
 import mezz.jei.common.Internal
@@ -25,6 +26,7 @@ object JeiVisibilityHooks {
     private var restoring = false
 
     @JvmStatic fun bind(gui: GuiEventHandler, input: ClientInputHandler) = guard {
+        if (!JeiVisibilityWeave.confirm(installedJeiVersion())) return@guard
         check(Minecraft.getInstance().isSameThread) { "JEI GUI binding is not on the client thread" }
         bound?.let(::retire)
         val next = Bound(JeiNativeSidebar456(gui, input))
@@ -50,6 +52,19 @@ object JeiVisibilityHooks {
         if (current.native.input !== input) return@guard
         current.evidence.observe(JeiVisibilityEvidence.NATIVE_CHANGE)
         current.visibility.nativeScreenChanged()
+    }
+
+    /** Wrap only .484's local Runnable, never interfere with navigation or clearHistory. */
+    @JvmStatic fun parentSelection(original: Runnable): Runnable {
+        val owner = bound ?: return original
+        if (!usable(owner)) return original
+        return Runnable {
+            var allow = true
+            guard {
+                if (usable(owner)) allow = owner.visibility.allowParentSelection(Minecraft.getInstance().screen)
+            }
+            if (allow) original.run()
+        }
     }
 
     /** Runs independently of JEI receiving a release or other event cancelled by the LatticeUI host. */
