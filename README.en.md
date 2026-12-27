@@ -1,6 +1,6 @@
 # LatticeUI Compat
 
-[简体中文](README.md) · English
+[简体中文](README.md) · English · [Official guide](https://latticeui.nullsora.com/en/guide/) · [Compat guide](https://latticeui.nullsora.com/en/guide/compat)
 
 Add JEI browsing and bookmarks, Curios accessories, Sophisticated Backpacks, and Beyond Dimensions to LatticeUI. Look up recipes while pulling ingredients from a carried backpack, or open several storage windows connected to different networks.
 
@@ -12,7 +12,7 @@ Use **Minecraft 1.21.1 · NeoForge 21.1.264 or later · Java 21**. Curios 9.6.0 
 - `latticeui-0.1.0-beta.1.jar`
 - `latticeui_compat-0.1.0-beta.1.jar`
 
-**One Compat JAR works with both the newer and older versions listed below.** Install only the NeoForge mods you want, one version of each, with dependencies from the same row. Use matching versions of [LatticeUI](https://github.com/nullsora/LatticeUI) and Compat. Back up your worlds and `config/latticeui/` before upgrading these development builds.
+**One Compat JAR works with both the newer and older versions listed below.** Install only the NeoForge mods you want, one version of each, with dependencies from the same row. Use the [0.1.0-beta.1 public prerelease](https://github.com/nullsora/LatticeUI-Compat/releases/tag/v0.1.0-beta.1) with the same version of [LatticeUI](https://github.com/nullsora/LatticeUI). Back up your worlds and `config/latticeui/` before upgrading.
 
 | Feature | Mod and version | Additional dependency |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Use **Minecraft 1.21.1 · NeoForge 21.1.264 or later · Java 21**. Curios 9.6.0 
 
 **Choose one JEI version.** For `19.76.1.484`, also install one [MezzConfig](https://modrinth.com/mod/mezzconfig/versions) file named `mezz_config-1.21.1-neoforge-<version>-standalone.jar`. MezzConfig GUI is optional and cannot replace MezzConfig. With `19.69.0.456` or without JEI, this add-on needs no separate configuration library.
 
-**For Sophisticated Backpacks and Core**, choose versions prefixed with `1.21.1-` from the same row and check the final build numbers. Prefer the newer pair for a fresh installation. Curios and Sophisticated Backpacks can be installed independently. The table lists candidate versions that enable these integrations. With other versions, the corresponding add-on inventory stays unavailable even if the game starts.
+**For Sophisticated Backpacks and Core**, choose versions prefixed with `1.21.1-` from the same row and check the final build numbers. Prefer the newer pair for a fresh installation. Curios and Sophisticated Backpacks can be installed independently. The table lists the versions that enable these integrations. With other versions, the corresponding add-on inventory stays unavailable even if the game starts.
 
 **For Beyond Dimensions**, keep Kotlin for Forge and install the same pair on the client and server. Use [Beyond Dimensions 0.9.1](https://github.com/Frostbite-time/BeyondDimensions/releases/tag/v0.9.1-1.21.1-neoforge) with [CompixelUI 0.3.4](https://github.com/Frostbite-time/CompixelUI/releases/tag/v0.3.4), or Beyond Dimensions 0.8.0 with [CompixelUI 0.1.12](https://github.com/Frostbite-time/CompixelUI/releases/download/v0.1.12/compixel-neoforge-1.21.1-0.1.12.jar). The standard releases bundle their runtime libraries. Avoid installing the `with-kotlin` edition, thin Maven artifacts, or a separate Compixel runtime alongside them.
 
