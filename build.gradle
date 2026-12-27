@@ -29,26 +29,43 @@ sourceSets.main.resources {
     exclude("src/generated/**/.cache")
 }
 
-// Integration fixtures run only on the development GameTest server, never in the mod jar.
+def bdPairs = [bd080: ['0.8.0', '0.1.12'], bd091: ['0.9.1', '0.3.4']]
+def bdPair = [providers.gradleProperty('beyonddimensions_version').get(), providers.gradleProperty('compixel_version').get()]
+def bdTarget = bdPairs.find { name, pair -> pair == bdPair }?.key
+if (!bdTarget) {
+    throw new GradleException("Unsupported BD / CompixelUI pair ${bdPair}; expected one of ${bdPairs.values()}")
+}
+
+// Both adapters ship. Development runs and fixtures see only the selected adapter and upstream pair.
 sourceSets {
+    bd080 { compileClasspath += sourceSets.main.output }
+    bd091 { compileClasspath += sourceSets.main.output }
     gameTest {
-        java.srcDir 'src/gameTest/java'
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
 }
 
-kotlin {
-    sourceSets.named('gameTest') {
-        kotlin.srcDir 'src/gameTest/kotlin'
+def bdAdapter = sourceSets[bdTarget]
+['test', 'gameTest'].each { suite ->
+    def fixtures = "${bdTarget}${suite.capitalize()}"
+    sourceSets[suite].java.srcDir "src/${fixtures}/java"
+    kotlin.sourceSets[suite].kotlin.srcDir "src/${fixtures}/kotlin"
+    sourceSets[suite].compileClasspath += bdAdapter.output
+    sourceSets[suite].runtimeClasspath += bdAdapter.output
+    tasks.named("compile${suite.capitalize()}Kotlin") {
+        friendPaths.from(bdAdapter.output.classesDirs)
     }
-    target.compilations.named('gameTest') {
-        associateWith(target.compilations.getByName('main'))
-    }
+}
+kotlin.target.compilations.named('gameTest') {
+    associateWith(kotlin.target.compilations.getByName('main'))
 }
 
 repositories {
     mavenCentral()
+    google {
+        content { includeGroupByRegex 'androidx\\..+' }
+    }
     maven {
         name = 'Kotlin For Forge'
         url = 'https://thedarkcolour.github.io/KotlinForForge/'
@@ -111,6 +128,7 @@ runs {
         workingDirectory project.layout.projectDirectory.dir('run').dir(name)
 
         modSource project.sourceSets.main
+        modSource bdAdapter
     }
 
     client {
@@ -156,13 +174,18 @@ tasks.withType(JavaExec).configureEach {
 }
 
 configurations {
+    // Common code always compiles against the old ABI. Keep it off inherited compileOnly.
+    bd080Implementation.extendsFrom implementation
+    bd091Implementation.extendsFrom implementation
+    compileClasspath.extendsFrom bd080CompileOnly
+    def bdLibraries = configurations[bdAdapter.compileOnlyConfigurationName]
+    testImplementation.extendsFrom bdLibraries
     gameTestImplementation.extendsFrom implementation, dynamicInventoryTestFixture
-    gameTestCompileOnly.extendsFrom compileOnly
+    gameTestCompileOnly.extendsFrom compileOnly, bdLibraries
     gameTestRuntimeOnly.extendsFrom runtimeOnly
     gameTestRuntimeClasspath {
         extendsFrom localRuntime
-        // Use the same single annotations provider as the normal game runtime.
-        exclude group: 'org.jetbrains', module: 'annotations'
+        if (bdTarget == 'bd080') exclude group: 'org.jetbrains', module: 'annotations'
     }
     compatMods {
         canBeResolved = false
@@ -178,9 +201,8 @@ configurations {
     localRuntime.extendsFrom compatMods
     runtimeClasspath {
         extendsFrom localRuntime
-        // Compixel's standard runtime already supplies these annotation classes.
-        // Keep the standalone jar on the compiler path, not on the game module path.
-        exclude group: 'org.jetbrains', module: 'annotations'
+        // Only the old standard runtime embeds org.jetbrains.annotations.
+        if (bdTarget == 'bd080') exclude group: 'org.jetbrains', module: 'annotations'
     }
 }
 
@@ -189,6 +211,7 @@ configurations {
 // Configure after NeoGradle has supplied the task's original inputs; never edit a jar or
 // the generated classpath file by hand. Compiler configurations retain annotations.
 afterEvaluate {
+    if (bdTarget != 'bd080') return
     tasks.withType(ClasspathSerializer).configureEach {
         def originalInputs = objects.fileCollection().from(new ArrayList(inputFiles.from))
         inputFiles.setFrom(originalInputs.filter { it.name != 'annotations-24.1.0.jar' })
@@ -238,18 +261,26 @@ dependencies {
     compatMods("top.theillusivec4.curios:curios-neoforge:${curios_version}") { transitive = false }
     compatMods("maven.modrinth:sophisticated-backpacks:${sb_modrinth_version_id}") { transitive = false }
     compatMods("maven.modrinth:sophisticated-core:${sc_modrinth_version_id}") { transitive = false }
-    compatMods("com.wintercogs.beyonddimensions:beyonddimensions-1.21.1-neoforge:${beyonddimensions_version}") { transitive = false }
-    // This is the ordinary Maven thin mod plus its single standard runtime, not with-kotlin.
-    compatMods "dev.compixel:compixel-neoforge-1.21.1:${compixel_version}"
     jeiDev("mezz.jei:jei-1.21.1-neoforge:${jeiVersion}") { transitive = false }
+    bdPairs.each { name, pair ->
+        def bd = "com.wintercogs.beyonddimensions:beyonddimensions-1.21.1-neoforge:${pair[0]}"
+        def ui = "dev.compixel:compixel-neoforge-1.21.1:${pair[1]}"
+        add("${name}CompileOnly", bd) { transitive = false }
+        add("${name}CompileOnly", ui)
+        if (name == bdTarget) {
+            localRuntime(bd) { transitive = false }
+            // Compixel 1.4 nests its AndroidX and other libraries. Only the compiler
+            // and plain JUnit need them separately; NeoForge discovers the JarJars.
+            localRuntime(ui) { transitive = false }
+            def runtime = name == 'bd080' ? 'compixel-runtime-standard:1.0.0' : 'compixel-runtime:1.4.0'
+            localRuntime("dev.compixel:${runtime}") { transitive = false }
+        }
+    }
     // Fix BD's dynamic [2.0.3,) development library to the version embedded in its release.
     // Its POM also supplies org.ahocorasick:ahocorasick:0.3.0.
     localRuntime 'com.github.promeg:tinypinyin:2.0.3'
+    testRuntimeOnly 'com.github.promeg:tinypinyin:2.0.3'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
-    // Typed UI fixtures use the same fixed target jar, not a fabricated ingredient implementation.
-    // Test dependencies are not exported or bundled in the mod publication.
-    testImplementation("com.wintercogs.beyonddimensions:beyonddimensions-1.21.1-neoforge:${beyonddimensions_version}") { transitive = false }
-    testImplementation "dev.compixel:compixel-neoforge-1.21.1:${compixel_version}"
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
@@ -278,6 +309,8 @@ tasks.register('fullCheck', VerifyCompatResults) {
     junitResults.from(layout.buildDirectory.dir('test-results/test').map { it.asFileTree.matching { include 'TEST-*.xml' } })
     gameTestLog.set(layout.projectDirectory.file('run/gameTestServer/logs/latest.log'))
     releaseJar.set(tasks.named('jar', Jar).flatMap { it.archiveFile })
+    developmentClassDirectories.from(sourceSets.test.output.classesDirs, sourceSets.gameTest.output.classesDirs)
+    bdAdapterClassDirectories.from(sourceSets.bd080.output.classesDirs, sourceSets.bd091.output.classesDirs)
     summaryFile.set(layout.buildDirectory.file('reports/verification/full-check.txt'))
 }
 
@@ -309,6 +342,7 @@ tasks.withType(ProcessResources).configureEach {
 }
 
 tasks.named('jar', Jar) {
+    from sourceSets.bd080.output, sourceSets.bd091.output
     metaInf { from 'LICENSE', 'TEMPLATE_LICENSE.txt' }
 }
 
@@ -416,7 +450,23 @@ abstract class VerifyCompatResults extends DefaultTask {
     abstract RegularFileProperty getGameTestLog()
     @InputFile @PathSensitive(PathSensitivity.NONE)
     abstract RegularFileProperty getReleaseJar()
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getDevelopmentClassDirectories()
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getBdAdapterClassDirectories()
     @OutputFile abstract RegularFileProperty getSummaryFile()
+
+    private static Set<String> classEntries(ConfigurableFileCollection directories) {
+        def entries = new HashSet<String>()
+        directories.files.findAll { it.isDirectory() }.each { root ->
+            root.eachFileRecurse { file ->
+                if (file.name.endsWith('.class')) {
+                    entries.add(root.toPath().relativize(file.toPath()).toString().replace('\\', '/'))
+                }
+            }
+        }
+        return entries
+    }
 
     @TaskAction void verify() {
         def factory = DocumentBuilderFactory.newInstance()
@@ -438,10 +488,25 @@ abstract class VerifyCompatResults extends DefaultTask {
         def passed = (text =~ /All (\d+) required tests passed :\)/).collect { it[1].toInteger() }
         def requiredFailures = (text =~ /(\d+) required tests failed/).collect { it[1].toInteger() }.sum(0)
         def optionalFailures = (text =~ /(\d+) optional tests failed/).collect { it[1].toInteger() }.sum(0)
+        def developmentClasses = classEntries(developmentClassDirectories)
+        def missingAdapters = classEntries(bdAdapterClassDirectories)
+        // An empty source set must not make the reflective entry-point checks vacuous.
+        def bd = 'com/nullsora/latticeui_compat/integration/bd/'
+        ['080', '091'].each { version ->
+            missingAdapters.add(bd + "craft/v${version}/Workbench${version}.class")
+            missingAdapters.add(bd + "client/Bd${version}Art.class")
+            missingAdapters.add(bd + "client/Bd${version}Bridge.class")
+        }
+        missingAdapters.add(bd + 'client/BdPixelSvg.class')
         def contaminated = []
         new ZipFile(releaseJar.get().asFile).withCloseable { jar ->
             jar.entries().each { entry ->
-                if (entry.name.startsWith('com/nullsora/latticeui_compat/gametest/') ||
+                missingAdapters.remove(entry.name)
+                if (developmentClasses.contains(entry.name) ||
+                    entry.name.startsWith('com/nullsora/latticeui_compat/gametest/') ||
+                    entry.name.startsWith('com/wintercogs/') || entry.name.startsWith('dev/compixel/') ||
+                    entry.name.startsWith('assets/beyonddimensions/') || entry.name.startsWith('assets/compixel/') ||
+                    entry.name.startsWith('androidx/') || entry.name.startsWith('org/jetbrains/skiko/') ||
                     entry.name.startsWith('mezz/jei/') || entry.name.startsWith('net/mezzdev/config/') ||
                     entry.name.startsWith('META-INF/jarjar/') ||
                     entry.name.startsWith('org/junit/') || entry.name.startsWith('net/minecraft/gametest/')) contaminated.add(entry.name)
@@ -449,14 +514,16 @@ abstract class VerifyCompatResults extends DefaultTask {
         }
         def summary = "JUnit: discovered=${total}, passed=${total - failed - skipped}, failed=${failed}, skipped=${skipped}\n" +
             "GameTest: started=${started}, completed=${completed}, requiredFailures=${requiredFailures}, optionalFailures=${optionalFailures}\n" +
-            "Release jar development contamination: ${contaminated}\n"
+            "Release jar development contamination: ${contaminated}\n" +
+            "Release jar missing BD adapter classes: ${missingAdapters.sort()}\n"
         def output = summaryFile.get().asFile
         output.parentFile.mkdirs()
         output.setText(summary, 'UTF-8')
         logger.lifecycle(summary)
         if (total == 0 || total - failed - skipped == 0 || failed || started.size() != 1 ||
-            completed != started || passed != completed || started[0] <= 0 || requiredFailures || optionalFailures || contaminated) {
-            throw new GradleException('Full verification requires non-empty passing suites, a fresh complete GameTest run and an isolated release jar.')
+            completed != started || passed != completed || started[0] <= 0 || requiredFailures || optionalFailures ||
+            contaminated || missingAdapters) {
+            throw new GradleException('Full verification requires non-empty passing suites, a fresh complete GameTest run and an isolated release jar with both BD adapters.')
         }
     }
 }

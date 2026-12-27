@@ -10,6 +10,8 @@ import com.nullsora.latticeui.api.commands.recipe.RecipeFillStatus
 import com.nullsora.latticeui.gametest.DynamicInventoryTestHost
 import com.nullsora.latticeui.shared.actions.DynamicSlotTarget
 import com.nullsora.latticeui.shared.carried.SourceAddress
+import com.nullsora.latticeui_compat.integration.bd.craft.canProject
+import com.nullsora.latticeui_compat.integration.bd.craft.workbench
 import com.nullsora.latticeui_compat.integration.bd.shared.BD_CRAFT
 import com.nullsora.latticeui_compat.integration.bd.shared.BdCommands
 import com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet
@@ -17,11 +19,13 @@ import com.wintercogs.beyonddimensions.api.dimensionnet.rule.ExtractPlan
 import com.wintercogs.beyonddimensions.api.dimensionnet.rule.InsertPlan
 import com.wintercogs.beyonddimensions.api.dimensionnet.rule.UnifiedStorageRules
 import com.wintercogs.beyonddimensions.api.storage.key.impl.ItemStackKey
-import com.wintercogs.beyonddimensions.common.menu.PlayerCraftingGrid
+import com.wintercogs.beyonddimensions.common.init.BDDataComponents
+import com.wintercogs.beyonddimensions.common.init.BDItems
 import net.minecraft.core.component.DataComponents
 import net.minecraft.gametest.framework.GameTest
 import net.minecraft.gametest.framework.GameTestAssertException
 import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.network.DisconnectionDetails
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
@@ -71,6 +75,125 @@ object BdCraftingGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = BATCH)
+    fun nativeMenuAndTerminalUseTheSameGridWithOneResultAndOneReturn(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val net = BdTestNetworks.create(player)
+            val grid = BdNativeGrid(player)
+            val cells = grid.items()
+            val log = ItemStack(Items.OAK_LOG)
+            val terminal = ItemStack(BDItems.NET_TERMINAL_ITEM.get()).apply { set(BDDataComponents.NET_ID_DATA, net.id) }
+            player.inventory.setItem(9, terminal)
+            grid.openStorageOnly(net)
+            expect(canProject(player.containerMenu), "a real menu without a mounted crafting widget is not an owner")
+            player.closeContainer()
+            for (source in listOf(null, terminal)) {
+                grid.setPreference(returnToStorage = true, keep = true)
+                val host = DynamicInventoryTestHost(player)
+                BdTestNetworks.selectCraft(host, net)
+                player.containerMenu.carried = log.copy()
+                host.click(host.capture(host.target("in8")))
+                val late = host.capture(host.target("out"))
+                expect(workbench.items(player) === cells && cells[8].`is`(Items.OAK_LOG),
+                    "the addon's input click must mutate the actual native attachment")
+                host.retire()
+                player.closeContainer()
+
+                net.store(log)
+                player.inventory.setItem(0, log.copy())
+                grid.openCraft(net, source)
+                val menu = player.containerMenu
+                expect(workbench.nativeOwner(menu) && !canProject(menu) && grid.input(8).item === cells[8] &&
+                    ItemStack.matches(grid.result().item, ItemStack(Items.OAK_PLANKS, 4)),
+                    "the native base and terminal menus own the result even without page selection")
+                host.click(late)
+                expect(menu.carried.isEmpty && net.count(log) == 1L && cells[8].count == 1,
+                    "a late projected result click cannot consume the native owner's sample")
+                val planks = player.inventory.countItem(Items.OAK_PLANKS)
+                fun take(): Boolean {
+                    val output = grid.result().safeTake(4, 4, player)
+                    return ItemStack.matches(output, ItemStack(Items.OAK_PLANKS, 4)) && player.inventory.add(output)
+                }
+                expect(take() && net.count(log) == 0L && player.inventory.countItem(Items.OAK_LOG) == 1 && cells[8].count == 1,
+                    "native refill takes network stock first")
+                expect(take() && player.inventory.countItem(Items.OAK_LOG) == 0 && cells[8].count == 1 &&
+                    take() && cells.all { it.isEmpty } && player.inventory.countItem(Items.OAK_PLANKS) == planks + 12,
+                    "native refill then takes player stock and finally the sample")
+
+                grid.input(2).set(ItemStack(Items.EMERALD, 2))
+                expect(grid.input(2).item === cells[2], "native writes are visible to the projected grid")
+                player.closeContainer()
+                val next = DynamicInventoryTestHost(player)
+                BdTestNetworks.selectCraft(next, net)
+                expect(next.group().slots.single { it.key == "in2" }.item.count == 2, "native keep survives the handoff")
+                next.retire()
+                player.closeContainer()
+                grid.openCraft(net, source)
+                val gem = ItemStack(Items.EMERALD)
+                val before = net.count(gem)
+                grid.setPreference(returnToStorage = true, keep = false)
+                player.closeContainer()
+                player.doCloseContainer()
+                expect(cells.all { it.isEmpty } && net.count(gem) == before + 2 && player.inventory.countItem(Items.EMERALD) == 0,
+                    "only the native owner returns its two emeralds")
+            }
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
+    fun switchingNetworkAndReplacingTheAttachmentRetireOldTargets(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val a = players.create()
+            val b = players.create()
+            val first = BdTestNetworks.create(a)
+            val other = BdTestNetworks.create(b)
+            other.addPlayer(a.uuid)
+            val host = DynamicInventoryTestHost(a)
+            val peer = DynamicInventoryTestHost(b)
+            val grid = BdNativeGrid(a)
+            val old = grid.items()
+            val paper = ItemStack(Items.SUGAR_CANE, 3)
+            first.store(paper)
+            other.store(paper)
+            old[6] = ItemStack(Items.DIAMOND)
+            BdNativeGrid(b).items()[6] = ItemStack(Items.EMERALD)
+            val binding = BdTestNetworks.selectCraft(host, first)
+            BdTestNetworks.selectCraft(peer, other)
+            val query = RecipeFillQuery(ResourceLocation.withDefaultNamespace("paper"), RecipeFillAmount.SINGLE,
+                RecipeFillScope(emptyList(), emptyList()))
+            val commands = BdCommands.crafting
+            fun preview() = RecipeFillRequest(query, requireNotNull(host.command(commands.preview, query).completed().ticket))
+            val ticket = preview()
+            val switched = BdTestNetworks.selectCraft(host, other)
+            expect(host.command(commands.fill, ticket).result is CommandFinal.Rejected &&
+                host.command(BdCommands.clear, binding).result is CommandFinal.Rejected &&
+                first.count(paper) == 3L && other.count(paper) == 3L && grid.items() === old &&
+                host.group().slots.single { it.key == "in6" }.item.`is`(Items.DIAMOND) &&
+                peer.group().slots.single { it.key == "in6" }.item.`is`(Items.EMERALD),
+                "switching retains only this player's grid, never the old network ticket")
+            val current = preview()
+            val click = host.capture(host.target("in6"))
+            grid.replace()
+            grid.setPreference(returnToStorage = true, keep = false)
+            grid.items()[6] = ItemStack(Items.GOLD_INGOT)
+            host.click(click)
+            expect(host.group().slots.isEmpty() && a.containerMenu.carried.isEmpty &&
+                host.command(commands.fill, current).result is CommandFinal.Rejected &&
+                host.command(BdCommands.clear, switched).result is CommandFinal.Rejected,
+                "the existing projection, ticket and binding must not follow a replacement attachment")
+            a.closeContainer()
+            expect(old[6].`is`(Items.DIAMOND) && grid.items()[6].`is`(Items.GOLD_INGOT) &&
+                other.count(paper) == 3L && other.count(ItemStack(Items.GOLD_INGOT)) == 0L &&
+                BdNativeGrid(b).items()[6].`is`(Items.EMERALD), "retirement cannot return a different grid")
+            peer.retire()
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
     fun realResultUsesOnlySelectedNetworkThenInventoryThenScopedExtra(helper: GameTestHelper) {
         CompatGameTestPlayers(helper).use { players ->
             for (overlay in listOf(false, true)) {
@@ -82,7 +205,7 @@ object BdCraftingGameTests {
                 val native = menu.slots.toList()
                 val host = DynamicInventoryTestHost(player)
                 val net = BdTestNetworks.create(player)
-                val grid = PlayerCraftingGrid.of(player).items()
+                val grid = BdNativeGrid(player).items()
                 val log = ItemStack(Items.OAK_LOG).apply { set(DataComponents.CUSTOM_NAME, Component.literal("sample")) }
                 val plain = ItemStack(Items.OAK_LOG)
                 net.store(log)
@@ -141,7 +264,7 @@ object BdCraftingGameTests {
             val player = players.create()
             val net = BdTestNetworks.create(player)
             val host = DynamicInventoryTestHost(player)
-            val grid = PlayerCraftingGrid.of(player).items()
+            val grid = BdNativeGrid(player).items()
             listOf(Items.MILK_BUCKET, Items.MILK_BUCKET, Items.MILK_BUCKET,
                 Items.SUGAR, Items.EGG, Items.SUGAR, Items.WHEAT, Items.WHEAT, Items.WHEAT)
                 .forEachIndexed { i, item -> grid[i] = ItemStack(item) }
@@ -164,7 +287,7 @@ object BdCraftingGameTests {
             val player = players.create()
             val net = BdTestNetworks.create(player)
             val host = DynamicInventoryTestHost(player)
-            val grid = PlayerCraftingGrid.of(player)
+            val grid = BdNativeGrid(player)
             grid.setPreference(true, false)
             grid.items()[4] = ItemStack(Items.DIAMOND, 2)
             val plank = ItemStack(Items.OAK_PLANKS)
@@ -207,7 +330,7 @@ object BdCraftingGameTests {
             val player = players.create()
             val net = BdTestNetworks.create(player)
             val host = DynamicInventoryTestHost(player)
-            val grid = PlayerCraftingGrid.of(player)
+            val grid = BdNativeGrid(player)
             grid.setPreference(true, false)
             val deleted = ItemStack(Items.AMETHYST_SHARD, 3)
             val refused = ItemStack(Items.QUARTZ, 5).apply { set(DataComponents.CUSTOM_NAME, Component.literal(player.scoreboardName)) }
@@ -254,7 +377,7 @@ object BdCraftingGameTests {
             val player = players.create()
             val net = BdTestNetworks.create(player)
             val host = DynamicInventoryTestHost(player)
-            val grid = PlayerCraftingGrid.of(player)
+            val grid = BdNativeGrid(player)
             grid.setPreference(true, false)
             val coal = ItemStack(Items.COAL)
             net.store(coal)
@@ -301,7 +424,7 @@ object BdCraftingGameTests {
                 }, Component.literal("BD native page fixture")))
                 val menu = player.containerMenu
                 val net = BdTestNetworks.create(player)
-                val grid = PlayerCraftingGrid.of(player)
+                val grid = BdNativeGrid(player)
                 grid.setPreference(true, false)
                 val gem = ItemStack(Items.EMERALD, 5)
                 grid.items()[0] = gem.copy()
@@ -340,7 +463,7 @@ object BdCraftingGameTests {
             val selected = BdTestNetworks.create(players.create())
             selected.addPlayer(player.uuid)
             val host = DynamicInventoryTestHost(player)
-            val grid = PlayerCraftingGrid.of(player)
+            val grid = BdNativeGrid(player)
             grid.setPreference(true, false)
             val gem = ItemStack(Items.DIAMOND, 2)
             val cane = ItemStack(Items.SUGAR_CANE, 3)
@@ -367,11 +490,188 @@ object BdCraftingGameTests {
 
     @JvmStatic
     @GameTest(template = TEMPLATE, batch = BATCH)
+    fun unboundTerminalCannotUseAnotherProofForClearOrClose(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val selected = BdTestNetworks.create(players.create())
+            val terminal = ItemStack(BDItems.NET_TERMINAL_ITEM.get()).apply { set(BDDataComponents.NET_ID_DATA, selected.id) }
+            player.inventory.setItem(40, terminal)
+            val host = DynamicInventoryTestHost(player)
+            host.expand(BD_CRAFT).completed()
+            val choice = host.command(BdCommands.choices(BD_CRAFT), 0).completed().single()
+            val generation = BdTestNetworks.bind(host, BD_CRAFT, choice.preference)
+            val grid = BdNativeGrid(player)
+            grid.setPreference(returnToStorage = true, keep = false)
+            val gem = ItemStack(Items.DIAMOND, 3)
+            grid.items()[5] = gem.copy()
+            val click = host.capture(host.target("in5"))
+            terminal.remove(BDDataComponents.NET_ID_DATA)
+            terminal.set(BDDataComponents.NET_ID_DATA, selected.id)
+            selected.addPlayer(player.uuid)
+            host.click(click)
+            expect(host.group().slots.isEmpty() && host.command(BdCommands.clear, generation).result is CommandFinal.Rejected &&
+                player.containerMenu.carried.isEmpty && ItemStack.matches(grid.items()[5], gem),
+                "rebinding and subsequent membership cannot replace a revoked terminal proof")
+            player.closeContainer()
+            expect(grid.items().all { it.isEmpty } && selected.count(gem) == 0L && player.inventory.countItem(Items.DIAMOND) == 3,
+                "the retired terminal's close may return to the player but not to a newly accessible network")
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
+    fun preferenceMatrixSettlesOnceInEitherCloseOrder(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val net = BdTestNetworks.create(player)
+            val grid = BdNativeGrid(player)
+            val gem = ItemStack(Items.EMERALD)
+            val both = listOf(false, true)
+            for (keep in both) for (toNetwork in both) for (retireFirst in both) {
+                val stored = net.count(gem)
+                val carried = player.inventory.countItem(Items.EMERALD)
+                val host = DynamicInventoryTestHost(player)
+                BdTestNetworks.selectCraft(host, net)
+                grid.setPreference(returnToStorage = toNetwork, keep = keep)
+                grid.items()[3] = gem.copyWithCount(3)
+                if (retireFirst) host.retire()
+                player.closeContainer()
+                if (!retireFirst) host.retire()
+                player.doCloseContainer()
+                expect(grid.items().sumOf { it.count } == (if (keep) 3 else 0) &&
+                    net.count(gem) == stored + (if (!keep && toNetwork) 3 else 0) &&
+                    player.inventory.countItem(Items.EMERALD) == carried + (if (!keep && !toNetwork) 3 else 0),
+                    "incorrect close: keep=$keep returnToStorage=$toNetwork retireFirst=$retireFirst")
+                if (keep) {
+                    val reopened = DynamicInventoryTestHost(player)
+                    val generation = BdTestNetworks.selectCraft(reopened, net)
+                    expect(reopened.command(BdCommands.clear, generation).completed(), "explicit clear overrides keep")
+                    player.closeContainer()
+                }
+                expect(grid.items().all { it.isEmpty } && net.count(gem) == stored + (if (toNetwork) 3 else 0) &&
+                    player.inventory.countItem(Items.EMERALD) == carried + (if (toNetwork) 0 else 3),
+                    "exactly one authorized return, independent of close order")
+            }
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
+    fun returnRevalidatesMembershipBetweenCellsEvenAfterRejoin(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val selected = BdTestNetworks.create(players.create())
+            selected.addPlayer(player.uuid)
+            val host = DynamicInventoryTestHost(player)
+            val grid = BdNativeGrid(player)
+            val gem = ItemStack(Items.DIAMOND)
+            grid.setPreference(returnToStorage = true, keep = false)
+            grid.items()[0] = gem.copyWithCount(2)
+            grid.items()[8] = gem.copyWithCount(5)
+            BdTestNetworks.selectCraft(host, selected)
+            val id = ResourceLocation.parse("latticeui_compat:fixture_revoke_during_return")
+            var commits = 0
+            var detached = false
+            UnifiedStorageRules.insert(id, ItemStackKey(gem), { request ->
+                if (request.net() !== selected) null else InsertPlan.store().onCommit { _, _ ->
+                    commits++
+                    detached = grid.items()[0].isEmpty && grid.items()[8].count == 5
+                    selected.removePlayer(player.uuid)
+                    selected.addPlayer(player.uuid)
+                }
+            }, UnifiedStorageRules.first())
+            try {
+                player.closeContainer()
+                player.doCloseContainer()
+                expect(detached && commits == 1 && selected.count(gem) == 2L &&
+                    player.inventory.countItem(Items.DIAMOND) == 5 && grid.items().all { it.isEmpty },
+                    "only the detached first cell can use the original membership")
+            } finally {
+                UnifiedStorageRules.removeInsert(id)
+            }
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
+    fun closingDuringRefillFinishesOnePaidCraftBeforeReturningTheSample(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val player = players.create()
+            val net = BdTestNetworks.create(player)
+            val grid = BdNativeGrid(player)
+            val log = ItemStack(Items.OAK_LOG)
+            grid.setPreference(returnToStorage = false, keep = false)
+            grid.items()[8] = log.copy()
+            net.store(log)
+            val host = DynamicInventoryTestHost(player)
+            BdTestNetworks.selectCraft(host, net)
+            val request = host.capture(host.target("out"), type = ClickType.QUICK_MOVE)
+            val id = ResourceLocation.parse("latticeui_compat:fixture_close_during_refill")
+            var commits = 0
+            var stillPaying = false
+            UnifiedStorageRules.extract(id, ItemStackKey(log), { request ->
+                if (request.net() !== net) null else ExtractPlan.allow().onCommit { _, _ ->
+                    commits++
+                    player.closeContainer()
+                    stillPaying = ItemStack.matches(grid.items()[8], log)
+                }
+            }, UnifiedStorageRules.first())
+            try {
+                host.click(request)
+                host.click(request)
+                player.doCloseContainer()
+                expect(stillPaying && commits == 1 && grid.items().all { it.isEmpty } && net.count(log) == 0L &&
+                    player.inventory.countItem(Items.OAK_LOG) == 1 && player.inventory.countItem(Items.OAK_PLANKS) == 4 &&
+                    player.containerMenu.carried.isEmpty, "one network payment, one sample returned and no replay")
+            } finally {
+                UnifiedStorageRules.removeExtract(id)
+            }
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
+    fun disconnectKeepsTheSavedAttachmentUntilTheReconnectedPlayerCloses(helper: GameTestHelper) {
+        CompatGameTestPlayers(helper).use { players ->
+            val old = players.create()
+            val net = BdTestNetworks.create(old)
+            val gem = ItemStack(Items.EMERALD, 7)
+            val saved = BdNativeGrid(old)
+            saved.setPreference(returnToStorage = true, keep = false)
+            saved.items()[5] = gem.copy()
+            val first = DynamicInventoryTestHost(old)
+            val generation = BdTestNetworks.selectCraft(first, net)
+            old.connection.onDisconnect(DisconnectionDetails(Component.literal("BD shared grid disconnect")))
+            old.doCloseContainer()
+            expect(old.hasDisconnected() && net.count(gem) == 0L && old.inventory.countItem(Items.EMERALD) == 0,
+                "no close return after player data was saved")
+            val player = players.create(old.gameProfile)
+            val loaded = BdNativeGrid(player)
+            expect(loaded.items() !== saved.items() && ItemStack.matches(loaded.items()[5], gem) &&
+                player.inventory.countItem(Items.EMERALD) == 0, "only the persisted grid owns the seven emeralds")
+            val host = DynamicInventoryTestHost(player)
+            BdTestNetworks.selectCraft(host, net)
+            expect(host.command(BdCommands.clear, generation).result is CommandFinal.Rejected,
+                "the old connection's credentials cannot clear the loaded attachment")
+            player.closeContainer()
+            player.doCloseContainer()
+            expect(loaded.items().all { it.isEmpty } && net.count(gem) == 7L && player.inventory.countItem(Items.EMERALD) == 0,
+                "the new connection settles the saved stack once")
+        }
+        helper.succeed()
+    }
+
+    @JvmStatic
+    @GameTest(template = TEMPLATE, batch = BATCH)
     fun keepCollapseClearAndNormalHostCloseShareExactlyNineCells(helper: GameTestHelper) {
         CompatGameTestPlayers(helper).use { players ->
             val player = players.create()
             val net = BdTestNetworks.create(player)
-            val grid = PlayerCraftingGrid.of(player)
+            val grid = BdNativeGrid(player)
             val gem = ItemStack(Items.EMERALD)
             grid.items()[3] = gem.copyWithCount(5)
             grid.setPreference(true, true)

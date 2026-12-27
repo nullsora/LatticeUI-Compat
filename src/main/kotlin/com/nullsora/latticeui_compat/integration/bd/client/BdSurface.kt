@@ -1,57 +1,19 @@
 package com.nullsora.latticeui_compat.integration.bd.client
 
-import androidx.compose.ui.graphics.toArgb
 import com.mojang.blaze3d.systems.RenderSystem
-import com.nullsora.latticeui.api.client.ModuleFrameTint
 import com.nullsora.latticeui.api.client.ModuleRenderFrame
 import com.nullsora.latticeui.api.client.ModuleSlotSheet.Companion.PITCH
 import com.nullsora.latticeui_compat.integration.bd.shared.BD_MOD
-import com.wintercogs.beyonddimensions.client.ui.kit.BdIcons
-import com.wintercogs.beyonddimensions.client.ui.kit.BdPixelIcon
-import com.wintercogs.beyonddimensions.client.ui.theme.BdColors
-import com.wintercogs.beyonddimensions.client.ui.theme.BdDesign
-import dev.compixel.ui.theme.ColorValues
-import dev.compixel.ui.theme.Schemes
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 
-/** Compixel resolves the selected pack layers, derived roles and player edits, and caches the result. */
-internal class BdTheme(private val schemes: () -> Schemes = BdClientArt::schemes) {
-    val frameTint = ModuleFrameTint()
-    lateinit var colors: ColorValues
-        private set
-
-    fun refresh() {
-        colors = schemes().colors(BdDesign.owner)
-        frameTint.argb = colors[BdColors.window].toArgb()
-    }
-}
-
 /** BD's one-pixel bevels in the host's GUI pose rather than a Compose window. */
-internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
+internal class BdSurface(val frame: ModuleRenderFrame, theme: BdTheme) {
     private val gui = frame.gui
     private val font = Minecraft.getInstance().font
-    private val outline = colors[BdColors.outline].toArgb()
-    private val light = colors[BdColors.bevelLight].toArgb()
-    private val dark = colors[BdColors.bevelDark].toArgb()
-    private val window = colors[BdColors.window].toArgb()
-    private val screen = colors[BdColors.screen].toArgb()
-    private val sunken = colors[BdColors.sunken].toArgb()
-    private val surface = colors[BdColors.surface].toArgb()
-    private val text = colors[BdColors.text].toArgb()
-    private val muted = colors[BdColors.muted].toArgb()
-    private val accent = colors[BdColors.accent].toArgb()
-    private val bright = colors[BdColors.accentDeep].toArgb()
-    private val online = colors[BdColors.online].toArgb()
-    private val activeEdge = colors[BdColors.activeEdge].toArgb()
-    private val hoverEdge = colors[BdColors.hoverEdge].toArgb()
-    private val slot = colors[BdColors.slot].toArgb()
-    private val shadow = colors[BdColors.slotShadow].toArgb()
-    private val highlight = colors[BdColors.slotHighlight].toArgb()
-    private val marker = colors[BdColors.marker].toArgb()
-    private val amountColor = colors[BdColors.amount].toArgb()
-    private val amountShadow = colors[BdColors.amountShadow].toArgb()
+    private val art = theme.art
+    private val colors = theme.colors
 
     private companion object {
         val terminal = ResourceLocation.fromNamespaceAndPath(BD_MOD, "textures/item/net_terminal_item.png")
@@ -70,8 +32,16 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
         }
     }
 
-    private fun icon(icon: BdPixelIcon, x: Int, centerY: Int, color: Int) =
-        BdClientArt.draw(gui, icon, x, centerY, color)
+    private fun icon(icon: BdIcon, x: Int, centerY: Int, color: Int, glyph: BdGlyph = art.glyph(icon)) {
+        val runs = glyph.runs
+        if (runs.isEmpty()) drawText(icon.fallback, x, centerY - 4, color)
+        val y = centerY - glyph.height / 2
+        for (i in runs.indices step 4) {
+            val left = x + runs[i]
+            val top = y + runs[i + 1]
+            gui.fill(left, top, left + runs[i + 2], top + runs[i + 3], color)
+        }
+    }
 
     // Draw disjoint strips: opaque underpainting would turn BD's glass preset into solid buttons.
     private fun bevel(r: BdRect, edge: Int, face: Int, inset: Boolean = false) = with(r) {
@@ -79,8 +49,8 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
         gui.fill(x + 1, bottom - 1, right - 1, bottom, edge)
         gui.fill(x, y + 1, x + 1, bottom - 1, edge)
         gui.fill(right - 1, y + 1, right, bottom - 1, edge)
-        val topLeft = if (inset) dark else light
-        val bottomRight = if (inset) light else dark
+        val topLeft = if (inset) colors.dark else colors.light
+        val bottomRight = if (inset) colors.light else colors.dark
         gui.fill(x + 1, y + 1, right - 1, y + 2, topLeft)
         gui.fill(x + 1, y + 2, x + 2, bottom - 2, topLeft)
         gui.fill(x + 1, bottom - 2, right - 1, bottom - 1, bottomRight)
@@ -99,17 +69,17 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
     fun header(r: BdRect, title: Component, craft: Boolean, connected: Boolean, picking: Boolean, busy: Boolean,
                receipt: Component?) {
         val active = over(r) && !busy
-        bevel(r, if (active) activeEdge else outline, if (active) surface else window)
+        bevel(r, if (active) colors.activeEdge else colors.outline, if (active) colors.surface else colors.window)
         icon(when {
-            receipt != null -> BdIcons.Info
-            picking -> BdIcons.Switch
-            craft -> BdIcons.Crafting
-            else -> BdIcons.Main
-        }, 5, 9, if (busy) muted else bright)
+            receipt != null -> BdIcon.Info
+            picking -> BdIcon.Switch
+            craft -> BdIcon.Crafting
+            else -> BdIcon.Main
+        }, 5, 9, if (busy) colors.muted else colors.bright)
         val name = fit((receipt ?: title).string, r.width - 45)
-        drawText(name, 20, 5, text)
-        if (connected && !picking) gui.fill(r.right - 22, 7, r.right - 18, 11, if (busy) muted else online)
-        icon(if (picking) BdIcons.Close else BdIcons.ChevronDown, r.right - 13, 9, if (active) bright else muted)
+        drawText(name, 20, 5, colors.text)
+        if (connected && !picking) gui.fill(r.right - 22, 7, r.right - 18, 11, if (busy) colors.muted else colors.online)
+        icon(if (picking) BdIcon.Close else BdIcon.ChevronDown, r.right - 13, 9, if (active) colors.bright else colors.muted)
         val tip = receipt?.copy()?.append("\n")?.append(title) ?: title.copy()
         if (connected && !picking && !busy) tip.append("\n").append(bdText("select"))
         hint(r, tip)
@@ -125,10 +95,10 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
         } finally {
             RenderSystem.disableBlend()
         }
-        chrome { button(r, title, BdIcons.Switch, enabled = enabled) }
+        chrome { button(r, title, BdIcon.Switch, enabled = enabled) }
     }
 
-    fun panel(y: Int, end: Int) = gui.fill(0, y, frame.state.width, end, screen)
+    fun panel(y: Int, end: Int) = gui.fill(0, y, frame.state.width, end, colors.screen)
 
     fun slots(left: Int, top: Int, columns: Int, rows: Int) {
         repeat(rows * columns) { i ->
@@ -136,11 +106,11 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
             val y = top + i / columns * PITCH
             val right = x + PITCH
             val bottom = y + PITCH
-            gui.fill(x + 1, y + 1, right - 1, bottom - 1, slot)
-            gui.fill(x, y, right - 1, y + 1, shadow)
-            gui.fill(x, y + 1, x + 1, bottom - 1, shadow)
-            gui.fill(x + 1, bottom - 1, right, bottom, highlight)
-            gui.fill(right - 1, y + 1, right, bottom - 1, highlight)
+            gui.fill(x + 1, y + 1, right - 1, bottom - 1, colors.slot)
+            gui.fill(x, y, right - 1, y + 1, colors.shadow)
+            gui.fill(x, y + 1, x + 1, bottom - 1, colors.shadow)
+            gui.fill(x + 1, bottom - 1, right, bottom, colors.highlight)
+            gui.fill(right - 1, y + 1, right, bottom - 1, colors.highlight)
         }
     }
 
@@ -149,8 +119,8 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
         val result = BdLayout.result
         slots(first.x, first.y, 3, 3)
         slots(result.x, result.y, 1, 1)
-        gui.renderOutline(result.x - 2, result.y - 2, PITCH + 4, PITCH + 4, accent)
-        icon(BdIcons.ArrowRight, 71, result.y + PITCH / 2, bright)
+        gui.renderOutline(result.x - 2, result.y - 2, PITCH + 4, PITCH + 4, colors.accent)
+        icon(BdIcon.ArrowRight, 71, result.y + PITCH / 2, colors.bright)
         if (hovered != null) highlight(hovered.x, hovered.y, PITCH)
     }
 
@@ -159,9 +129,9 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
             val left = x + dx * (pitch - 1)
             val top = y + dy * (pitch - 1)
             val arm = if (dx == 0) left else left - 3
-            gui.fill(arm, top, arm + 4, top + 1, marker)
+            gui.fill(arm, top, arm + 4, top + 1, colors.marker)
             val side = if (dy == 0) top + 1 else top - 3
-            gui.fill(left, side, left + 1, side + 3, marker)
+            gui.fill(left, side, left + 1, side + 3, colors.marker)
         }
     }
 
@@ -174,36 +144,38 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
         try {
             pose.translate(x + 16 - font.width(value) * scale, y + 16 - 8 * scale, 200f)
             pose.scale(scale, scale, 1f)
-            drawText(value, 1, 1, amountShadow)
-            drawText(value, 0, 0, amountColor)
+            drawText(value, 1, 1, colors.amountShadow)
+            drawText(value, 0, 0, colors.amountColor)
         } finally {
             pose.popPose()
         }
     }
 
-    fun button(r: BdRect, label: Component, glyph: BdPixelIcon? = null, tip: Component? = null,
+    fun button(r: BdRect, label: Component, glyph: BdIcon, tip: Component? = null,
                enabled: Boolean = true, selected: Boolean = false, left: Boolean = false) {
         val active = enabled && over(r)
-        bevel(r, if (active || selected) activeEdge else outline, when {
-            !enabled -> dark
-            active -> surface
-            selected -> screen
-            else -> window
+        bevel(r, if (active || selected) colors.activeEdge else colors.outline, when {
+            !enabled -> colors.dark
+            active -> colors.surface
+            selected -> colors.screen
+            else -> colors.window
         })
-        val mark = glyph?.takeIf { left || font.width(label) + it.width + 9 <= r.width }
-        val gap = if (mark == null) 0 else mark.width + 3
+        val mark = art.glyph(glyph)
+        val showIcon = left || font.width(label) + mark.width + 9 <= r.width
+        val gap = if (showIcon) mark.width + 3 else 0
         val value = fit(label.string, r.width - gap - 6)
         val x = r.x + if (left) 5 else (r.width - font.width(value) - gap) / 2
-        if (mark != null) icon(mark, x, r.y + r.height / 2, if (enabled) bright else light)
+        if (showIcon) icon(glyph, x, r.y + r.height / 2, if (enabled) colors.bright else colors.light, mark)
         drawText(value, x + gap, r.y + (r.height - 8) / 2,
-            if (!enabled) muted else if (active || selected) bright else text)
-        if (tip != null || value != label.string) hint(r, tip ?: label)
+            if (!enabled) colors.muted else if (active || selected) colors.bright else colors.text)
+        if (tip != null || value != label.string || mark.runs.isEmpty()) hint(r, tip ?: label)
     }
 
-    fun field(r: BdRect, glyph: BdPixelIcon, value: String, placeholder: Component, focused: Boolean, tip: Component) {
-        bevel(r, if (focused) activeEdge else if (over(r)) hoverEdge else outline, sunken, inset = true)
-        icon(glyph, r.x + 4, r.y + 8, if (focused) bright else muted)
-        val x = r.x + glyph.width + 7
+    fun field(r: BdRect, glyph: BdIcon, value: String, placeholder: Component, focused: Boolean, tip: Component) {
+        bevel(r, if (focused) colors.activeEdge else if (over(r)) colors.hoverEdge else colors.outline, colors.sunken, inset = true)
+        val mark = art.glyph(glyph)
+        icon(glyph, r.x + 4, r.y + 8, if (focused) colors.bright else colors.muted, mark)
+        val x = r.x + mark.width + 7
         val width = r.right - x - 4
         val shown = when {
             value.isEmpty() -> fit(placeholder.string, width)
@@ -211,18 +183,18 @@ internal class BdSurface(val frame: ModuleRenderFrame, colors: ColorValues) {
             focused -> "…" + font.plainSubstrByWidth(value, width - font.width("…"), true)
             else -> fit(value, width)
         }
-        drawText(shown, x, r.y + 4, if (value.isEmpty()) muted else text)
+        drawText(shown, x, r.y + 4, if (value.isEmpty()) colors.muted else colors.text)
         if (focused && frame.state.clientTick % 12 < 6) {
             val caret = x + if (value.isEmpty()) 0 else font.width(shown)
-            gui.fill(caret, r.y + 3, caret + 1, r.bottom - 3, bright)
+            gui.fill(caret, r.y + 3, caret + 1, r.bottom - 3, colors.bright)
         }
         hint(r, tip)
     }
 
     fun status(r: BdRect, label: Component) {
         val value = fit(label.string, r.width - 20)
-        icon(BdIcons.Info, 5, r.y + r.height / 2, accent)
-        drawText(value, 16, r.y + (r.height - 8) / 2, muted)
+        icon(BdIcon.Info, 5, r.y + r.height / 2, colors.accent)
+        drawText(value, 16, r.y + (r.height - 8) / 2, colors.muted)
         hint(r, label)
     }
 }

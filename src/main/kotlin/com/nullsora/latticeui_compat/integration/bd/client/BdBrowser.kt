@@ -7,7 +7,6 @@ import com.nullsora.latticeui_compat.integration.bd.shared.BdOperation
 import com.wintercogs.beyonddimensions.api.storage.key.impl.EnergyStackKey
 import com.wintercogs.beyonddimensions.api.storage.key.impl.FluidStackKey
 import com.wintercogs.beyonddimensions.api.storage.key.impl.ItemStackKey
-import com.wintercogs.beyonddimensions.client.ui.kit.BdIcons
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import org.lwjgl.glfw.GLFW
@@ -106,18 +105,18 @@ internal class BdBrowser(private val send: (BdOperation, Int, Long) -> Unit) {
         val font = Minecraft.getInstance().font
         ui.chrome {
             slots(view.grid.x, view.grid.y, count, view.rows)
-            field(view.search, BdIcons.Search, query, bdText("search"), this@BdBrowser.field == Field.SEARCH,
+            field(view.search, BdIcon.Search, query, bdText("search"), this@BdBrowser.field == Field.SEARCH,
                 if (query.isEmpty()) bdText("search_hint") else Component.literal(query))
-            button(view.filter, bdText(filter.name.lowercase()), BdIcons.Funnel, bdText("filter_hint"),
+            button(view.filter, bdText(filter.name.lowercase()), BdIcon.Funnel, bdText("filter_hint"),
                 enabled, selected = filter != Filter.ALL)
-            button(view.order, bdText(order.name.lowercase()), if (order.descending != reverse) BdIcons.ArrowDown else BdIcons.ArrowUp,
+            button(view.order, bdText(order.name.lowercase()), if (order.descending != reverse) BdIcon.ArrowDown else BdIcon.ArrowUp,
                 bdText("sort_hint"), enabled)
             for (i in buttons.indices) {
                 val action = buttons[i].name.lowercase()
-                button(view.actions[i], bdText(action), if (buttons[i] == BdOperation.DRAIN) BdIcons.ArrowDown else BdIcons.ToStorage,
+                button(view.actions[i], bdText(action), if (buttons[i] == BdOperation.DRAIN) BdIcon.ArrowDown else BdIcon.ToStorage,
                     bdText("${action}_hint"), enabled)
             }
-            field(view.amount, BdIcons.Pencil, amount, Component.literal("∞"), this@BdBrowser.field == Field.AMOUNT,
+            field(view.amount, BdIcon.Pencil, amount, Component.literal("∞"), this@BdBrowser.field == Field.AMOUNT,
                 bdText("amount_hint", amount.ifEmpty { "∞" }))
         }
         val over = if (hovered) view.cellAt(mouseX, mouseY) else null

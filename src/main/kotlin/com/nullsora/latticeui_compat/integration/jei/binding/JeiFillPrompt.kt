@@ -8,15 +8,13 @@ import com.nullsora.latticeui.api.commands.recipe.RecipeFillCommands
 import com.nullsora.latticeui.api.commands.recipe.RecipeFillReport
 import com.nullsora.latticeui.api.commands.recipe.RecipeFillStatus
 import com.nullsora.latticeui_compat.integration.bd.client.BdViews
-import com.nullsora.latticeui_compat.integration.bd.shared.BD_MOD
-import com.nullsora.latticeui_compat.integration.bd.shared.BD_VERSION
+import com.nullsora.latticeui_compat.LatticeUICompat
 import com.nullsora.latticeui_compat.integration.bd.shared.BdCommands
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
-import net.neoforged.fml.ModList
 
 internal class JeiFillPrompt(
     private val recipe: ResourceLocation,
@@ -25,7 +23,7 @@ internal class JeiFillPrompt(
     private val current: () -> Boolean,
 ) : ClientRecipeFillPrompt {
     private val session = JeiFillSession()
-    private val hasBd = ModList.get().getModContainerById(BD_MOD).orElse(null)?.modInfo?.version?.toString() == BD_VERSION
+    private val hasBd = LatticeUICompat.bdEnabled
     private var dismissed = false
     private var resultTicks = 0
     override val closed get() = dismissed || resultTicks >= 40 || !current()

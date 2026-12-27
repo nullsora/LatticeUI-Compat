@@ -17,7 +17,6 @@ import com.nullsora.latticeui.layout.LayoutMode
 import com.nullsora.latticeui_compat.CompatModuleDefinitions
 import com.nullsora.latticeui_compat.integration.bd.client.*
 import com.nullsora.latticeui_compat.integration.bd.shared.*
-import dev.compixel.ui.theme.Schemes
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -78,7 +77,7 @@ class JeiStorageReturnTest {
             }
         }
         fun module(client: ModuleClientContext = context) =
-            BdModule(client, screen, player, BdTheme { Schemes.Empty }) { unsubscribed += it }
+            BdModule(client, screen, player, bdTestTheme()) { unsubscribed += it }
     }
 
     @Test fun `covering BD keeps the view but temporarily hiding it retires the subscription and revalidates on return`(

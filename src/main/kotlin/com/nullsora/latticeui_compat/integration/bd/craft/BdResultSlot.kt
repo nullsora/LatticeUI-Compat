@@ -3,7 +3,6 @@ package com.nullsora.latticeui_compat.integration.bd.craft
 import com.nullsora.latticeui.api.server.recipe.ServerRecipeMaterials
 import com.nullsora.latticeui_compat.integration.bd.server.BdLease
 import com.wintercogs.beyonddimensions.api.storage.key.impl.ItemStackKey
-import com.wintercogs.beyonddimensions.common.menu.DimensionsCraftMenu
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.inventory.CraftingContainer
@@ -14,7 +13,7 @@ import net.minecraft.world.item.crafting.CraftingRecipe
 import net.minecraft.world.item.crafting.RecipeType
 import net.neoforged.neoforge.common.CommonHooks
 
-/** BD's AutoRefillResultSlot requires a real DimensionsCraftMenu. Keep the native ResultSlot
+/** BD's AutoRefillResultSlot requires its own native menu/widget. Keep the native ResultSlot
  * accounting, but bind recipe lookup, payment and remainders to this authorized view instead. */
 internal class BdResultSlot(
     private val owner: ServerPlayer,
@@ -30,9 +29,10 @@ internal class BdResultSlot(
     // Do not use BD's slotChangedCraftingGrid: it would send a native slot packet to the host.
     override fun getItem(): ItemStack {
         if (taking) return super.getItem()
+        if (!inputs.stillValid(owner)) return ItemStack.EMPTY
         val level = owner.level()
         val input = inputs.asCraftInput()
-        val recipe = if (input.isEmpty) null else DimensionsCraftMenu.getRecipe(owner, input, level).orElse(null)
+        val recipe = if (input.isEmpty) null else workbench.recipe(owner, input)
         val output = if (recipe != null && result.setRecipeUsed(level, owner, recipe)) {
             recipe.value().assemble(input, level.registryAccess()).takeIf { it.isItemEnabled(level.enabledFeatures()) }
         } else null
@@ -41,6 +41,7 @@ internal class BdResultSlot(
     }
 
     override fun remove(amount: Int): ItemStack {
+        if (!mayPickup(owner)) return ItemStack.EMPTY
         val removed = super.remove(amount)
         // Slot.tryRemove checks the empty cell before onTake; don't repopulate it mid-take.
         taking = !removed.isEmpty

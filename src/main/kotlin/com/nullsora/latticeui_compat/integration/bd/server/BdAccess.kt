@@ -9,6 +9,8 @@ import com.nullsora.latticeui.api.server.commands.ServerCommandContext
 import com.nullsora.latticeui.api.server.commands.ServerHostLifetime
 import com.nullsora.latticeui.shared.carried.SourceAddress
 import com.nullsora.latticeui_compat.integration.bd.craft.BdCrafting
+import com.nullsora.latticeui_compat.integration.bd.craft.canProject
+import com.nullsora.latticeui_compat.integration.bd.craft.workbench
 import com.nullsora.latticeui_compat.integration.bd.shared.*
 import com.nullsora.latticeui_compat.integration.bd.storage.BdTransfers
 import com.wintercogs.beyonddimensions.api.dimensionnet.DimensionsNet
@@ -16,7 +18,7 @@ import com.wintercogs.beyonddimensions.api.event.dimensionnet.DimensionsNetEvent
 import com.wintercogs.beyonddimensions.api.storage.handler.impl.AbstractUnorderedStackHandler
 import com.wintercogs.beyonddimensions.common.init.BDDataComponents
 import com.wintercogs.beyonddimensions.common.item.NetTerminalItem
-import com.wintercogs.beyonddimensions.common.menu.DimensionsCraftMenu
+import net.minecraft.core.NonNullList
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
@@ -30,21 +32,37 @@ private fun ItemStack.terminal(): Int? = if (item is NetTerminalItem && count ==
 internal class BdLease(
     val generation: Long, val accessId: Long, val net: DimensionsNet,
     private val player: ServerPlayer, private val lifetime: ServerHostLifetime, private val proof: ServerSourceProof?,
+    val grid: NonNullList<ItemStack>?,
 ) : AutoCloseable {
     val storage: AbstractUnorderedStackHandler = net.unifiedStorage
+    private val networkId = net.id
     private val menu = player.containerMenu
     private val connection = player.connection
     private var closed = false
+    private var lostGrid = false
 
-    fun valid(): Boolean = lifetime.current && player.containerMenu === menu && authorized()
+    fun valid(): Boolean = lifetime.current && player.containerMenu === menu &&
+        (grid == null || ownsGrid(player)) && authorized()
+
+    // Losing the credential still permits a player-only return. Losing the grid itself does not.
+    fun ownsGrid(owner: ServerPlayer): Boolean {
+        if (grid == null || player !== owner || lostGrid) return false
+        if (player.connection === connection && canProject(menu) &&
+            (player.containerMenu === menu || canProject(player.containerMenu)) &&
+            workbench.items(player) === grid) return true
+        lostGrid = true
+        close()
+        return false
+    }
 
     /** Close settlement can only use the last credential. A failed proof is terminal, even if
      * the player later rejoins the same network or retrieves an identical portable terminal. */
     fun authorized(): Boolean {
         if (closed) return false
         if (player.connection === connection && player.isAlive && !player.isRemoved && !player.hasDisconnected() &&
-            !player.isSpectator && !net.deleted && DimensionsNet.getNetFromId(net.id) === net &&
-            (if (proof == null) player.uuid in net.players else proof.current()?.terminal() == net.id)) return true
+            !player.isSpectator && !net.deleted && net.id == networkId &&
+            DimensionsNet.getNetFromId(networkId) === net && net.unifiedStorage === storage &&
+            (if (proof == null) player.uuid in net.players else proof.current()?.terminal() == networkId)) return true
         close()
         return false
     }
@@ -54,6 +72,7 @@ internal class BdLease(
     }
 
     override fun close() {
+        if (closed) return
         closed = true
         proof?.close()
     }
@@ -97,11 +116,14 @@ internal object BdAccess {
         val workspace = Workspace(menuLifetime)
         hosts[player] = workspace
         menuLifetime.onRetire { normal ->
-            hosts.remove(player, workspace)
-            workspace.views.values.forEach { it.close() }
-            workspace.craft?.use { lease ->
-                if (normal && player.isAlive && !player.isRemoved && !player.hasDisconnected())
-                    BdCrafting.close(player, lease.storage, lease::authorized)
+            try {
+                workspace.views.values.forEach { it.close() }
+                workspace.craft?.use { lease ->
+                    // Remain subscribed to membership loss while a per-cell return can re-enter BD.
+                    if (normal && hosts[player] === workspace) BdCrafting.close(player, lease)
+                }
+            } finally {
+                hosts.remove(player, workspace)
             }
         }
         return workspace
@@ -112,13 +134,15 @@ internal object BdAccess {
         val access = context.moduleInventory ?: return CommandFinal.Rejected(CommandRejection.UNAVAILABLE)
         val lifetime = context.lifetime ?: return CommandFinal.Rejected(CommandRejection.HOST_RETIRED)
         val menuLifetime = context.menuLifetime ?: return CommandFinal.Rejected(CommandRejection.HOST_RETIRED)
-        if (craft && context.menu is DimensionsCraftMenu) return CommandFinal.Rejected(CommandRejection.UNAVAILABLE)
+        if (context.menu !== player.containerMenu) return CommandFinal.Rejected(CommandRejection.HOST_RETIRED)
+        if (craft && !canProject(context.menu)) return CommandFinal.Rejected(CommandRejection.UNAVAILABLE)
         val choice = candidates(player).firstOrNull { it.preference == request.preference }
             ?: return CommandFinal.Rejected(CommandRejection.UNAUTHORIZED)
+        val grid = if (craft) workbench.items(player) else null
         val proof = if (choice.source == null) null else
             ServerSourceProof.acquire(player, choice.source, requireNotNull(choice.stack))
                 ?: return CommandFinal.Rejected(CommandRejection.STALE_TARGET)
-        val lease = BdLease(sequence.incrementAndGet(), access.accessId, choice.network, player, lifetime, proof)
+        val lease = BdLease(sequence.incrementAndGet(), access.accessId, choice.network, player, lifetime, proof, grid)
         if (!lease.valid() || player.containerMenu !== context.menu) {
             lease.close()
             return CommandFinal.Rejected(CommandRejection.STALE_TARGET)
@@ -169,13 +193,18 @@ internal object BdAccess {
 
     fun clear(context: ServerCommandContext, generation: Long): CommandFinal<Boolean> {
         val lease = context.moduleInventory?.let { crafting(context.sender, it.accessId) }
-            ?.takeIf { it.generation == generation } ?: return CommandFinal.Rejected(CommandRejection.STALE_TARGET)
-        BdCrafting.clear(context.sender, lease.storage, lease::valid)
+            ?.takeIf { context.sender.containerMenu === context.menu && it.generation == generation }
+            ?: return CommandFinal.Rejected(CommandRejection.STALE_TARGET)
+        BdCrafting.clear(context.sender, lease)
         return CommandFinal.Completed(true)
     }
 
     fun membership(event: DimensionsNetEvent.MemberChanged) {
-        if (event.changedPlayer in event.net.players) return
+        when (event.changeState) {
+            DimensionsNetEvent.MemberChangeState.KICKED_AS_MANAGER, DimensionsNetEvent.MemberChangeState.KICKED_AS_MEMBER,
+            DimensionsNetEvent.MemberChangeState.LEFT_AS_MANAGER, DimensionsNetEvent.MemberChangeState.LEFT_AS_MEMBER -> Unit
+            else -> return
+        }
         for ((player, workspace) in hosts) if (player.uuid == event.changedPlayer) {
             workspace.craft?.membershipLost(event.net)
             workspace.views.values.forEach { it.lease.membershipLost(event.net) }

@@ -21,13 +21,14 @@ Install the NeoForge versions of the integrations you want. These are developmen
 | Accessory and cosmetic slots | Curios `9.6.1`, `9.6.0` or `9.5.1` (each with `+1.21.1`) | — |
 | Backpack inventory and upgrades | Sophisticated Backpacks `3.26.27.2292` or `3.26.26.2281` | Sophisticated Core `1.5.53.2551`, `1.5.52.2544` or `1.5.51.2541` |
 | Existing modpacks with the older backpack pair | Sophisticated Backpacks `3.26.13.2214` | Only Sophisticated Core `1.5.16.2422` |
-| Network storage and crafting | Beyond Dimensions `0.8.0` | CompixelUI `0.1.12` |
+| Network storage and crafting | Beyond Dimensions `0.9.1` | CompixelUI `0.3.4` |
+| Existing modpacks with older Beyond Dimensions | Beyond Dimensions `0.8.0` | CompixelUI `0.1.12` |
 
 **Choose one JEI version.** For `19.76.1.484`, also install one [MezzConfig](https://modrinth.com/mod/mezzconfig/versions) file named `mezz_config-1.21.1-neoforge-<version>-standalone.jar`. MezzConfig GUI is optional and cannot replace MezzConfig. With `19.69.0.456` or without JEI, this add-on needs no separate configuration library.
 
 **For Sophisticated Backpacks and Core**, choose versions prefixed with `1.21.1-` from the same row and check the final build numbers. Prefer the newer pair for a fresh installation. Curios and Sophisticated Backpacks can be installed independently. The table lists candidate versions that enable these integrations. With other versions, the corresponding add-on inventory stays unavailable even if the game starts.
 
-**For Beyond Dimensions**, keep Kotlin for Forge and use the [standard CompixelUI release](https://github.com/Frostbite-time/CompixelUI/releases/download/v0.1.12/compixel-neoforge-1.21.1-0.1.12.jar). It includes the runtime. Avoid installing the `with-kotlin` edition, the thin Maven artifact, or a separate `compixel-runtime-standard` alongside it.
+**For Beyond Dimensions**, keep Kotlin for Forge and install the same pair on the client and server. Use [Beyond Dimensions 0.9.1](https://github.com/Frostbite-time/BeyondDimensions/releases/tag/v0.9.1-1.21.1-neoforge) with [CompixelUI 0.3.4](https://github.com/Frostbite-time/CompixelUI/releases/tag/v0.3.4), or Beyond Dimensions 0.8.0 with [CompixelUI 0.1.12](https://github.com/Frostbite-time/CompixelUI/releases/download/v0.1.12/compixel-neoforge-1.21.1-0.1.12.jar). The standard releases bundle their runtime libraries. Avoid installing the `with-kotlin` edition, thin Maven artifacts, or a separate Compixel runtime alongside them.
 
 ## Open a module
 
@@ -96,6 +97,8 @@ sh ./gradlew fullCheck   # Run the full suite and check the release JAR
 Run `fullCheck` in the base mod repository first, then in this repository. Both start a GameTest server. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) first. If you agree, set `eula=true` in each repository's `run/gameTestServer/eula.txt`.
 
 The development default is JEI `19.69.0.456`. For the newer version, append `-Pjei_version=19.76.1.484` to `fullCheck` or `runClient` in the add-on repository. This selects MezzConfig `0.7.1` by default. Add `-Pmezz_config_version=0.7.6` to test the other library version. Both JEI versions use the same add-on JAR.
+
+The default Beyond Dimensions pair is `0.8.0` with CompixelUI `0.1.12`. To test the newer pair, append both `-Pbeyonddimensions_version=0.9.1 -Pcompixel_version=0.3.4` to `fullCheck` or `runClient`. Both pairs use the same add-on JAR and work independently of the JEI version selection.
 
 To compare the optional grid correction on older JEI only, check out JEI Improvements at `../jei-improvements-1.21.1/` and run `sh ./gradlew runClient -Pwith_jei_improvements=true`.
 

@@ -11,6 +11,36 @@ import org.junit.jupiter.api.Test
 import org.lwjgl.glfw.GLFW
 
 class BdLayoutTest {
+    @Test fun `default grid retains eleven by six cells and each icon uses its own hit rectangle`() {
+        val state = ModuleClientSnapshot(198, 162, LayoutMode.USE,
+            ModuleSettingsSnapshot(CompatModuleDefinitions.bdStorage.settings.defaults, 0),
+            0, ModuleFocus.NONE, 1, "default")
+        val view = BdBrowserLayout(state.width, state.height)
+        assertEquals(11, view.columns)
+        assertEquals(6, view.rows)
+        val sent = mutableListOf<BdOperation>()
+        val browser = BdBrowser { action, _, _ -> sent += action }
+        fun click(button: BdRect, mouse: Int = 0) = browser.input(
+            ModuleInput.PointerPressed(button.x.toDouble(), button.y.toDouble(), mouse, 0), state).focus
+        assertEquals(ModuleFocusRequest.TEXT, click(view.search))
+        browser.input(ModuleInput.CharacterTyped('a', 0), state)
+        assertEquals("a", browser.browsing().query)
+        click(view.search, 1)
+        assertEquals("", browser.browsing().query)
+        click(view.filter)
+        click(view.order)
+        click(view.order, 1)
+        assertEquals(BdBrowser.Filter.ITEMS, browser.browsing().filter)
+        assertEquals(BdBrowser.Order.NAME, browser.browsing().order)
+        assertTrue(browser.browsing().reverse)
+        assertEquals(ModuleFocusRequest.TEXT, click(view.amount))
+        for (button in view.actions) {
+            click(button)
+            browser.input(ModuleInput.PointerPressed(button.right.toDouble(), button.y.toDouble(), 0, 0), state)
+        }
+        assertEquals(listOf(BdOperation.PUT_MAIN, BdOperation.PUT_HOTBAR, BdOperation.PUT_SAME, BdOperation.DRAIN), sent)
+    }
+
     @Test fun `restored browsing does not restore text focus or clamp scroll to the first partial batch`() {
         val state = ModuleClientSnapshot(198, 162, LayoutMode.USE,
             ModuleSettingsSnapshot(CompatModuleDefinitions.bdStorage.settings.defaults, 0),

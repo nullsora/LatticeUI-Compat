@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceLocation
 internal const val BD_STORAGE = "latticeui_compat:bd_storage"
 internal const val BD_CRAFT = "latticeui_compat:bd_crafting"
 internal const val BD_MOD = "beyonddimensions"
-internal const val BD_VERSION = "0.8.0"
+internal const val COMPIXEL_MOD = "compixel"
 
 internal enum class BdOperation {
     TAKE, TAKE_HALF, QUICK_MOVE, TAKE_ALL, PUT, PUT_MAIN, PUT_HOTBAR, PUT_SAME, FILL, FILL_ALL, DRAIN, DRAIN_ALL

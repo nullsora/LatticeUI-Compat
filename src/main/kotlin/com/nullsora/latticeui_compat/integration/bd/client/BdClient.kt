@@ -9,7 +9,6 @@ import com.nullsora.latticeui.api.SettingsCommitResult
 import com.nullsora.latticeui.layout.LayoutMode
 import com.nullsora.latticeui_compat.CompatModuleDefinitions.bdNetwork
 import com.nullsora.latticeui_compat.integration.bd.shared.*
-import com.wintercogs.beyonddimensions.client.ui.kit.BdIcons
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
@@ -21,9 +20,14 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal object BdClient {
     val modules = mutableSetOf<BdModule>()
+    private var art: BdClientArt? = null
+
+    fun resourcesReloaded() {
+        art?.resourcesReloaded()
+    }
 
     fun register() {
-        val theme = BdTheme()
+        val theme = BdTheme(loadBdClientArt(checkNotNull(BdVersion.installed())).also { art = it })
         BdStock.receive = { stock -> modules.toList().forEach { it.receive(stock) } }
         val factory = ClientModuleFactory { context ->
             val client = Minecraft.getInstance()
@@ -220,7 +224,7 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
 
     override fun render(frame: ModuleRenderFrame) {
         val layout = BdLayout(frame.state.width, frame.state.height)
-        val ui = BdSurface(frame, theme.colors)
+        val ui = BdSurface(frame, theme)
         val status = context.inventory?.status
         val enabled = !busy && status == ModuleInventoryStatus.READY
         val options = picker
@@ -246,13 +250,13 @@ internal class BdModule(private val context: ModuleClientContext, val screen: Sc
                     val proof = if (member) bdText("member") else bdText("terminal",
                         source[1].substringAfter(':'), source[2], source[3])
                     button(layout.option(i), Component.literal("${option.name} · ").append(proof),
-                        if (member) BdIcons.Main else BdIcons.Switch, enabled = enabled, left = true)
+                        if (member) BdIcon.Main else BdIcon.Switch, enabled = enabled, left = true)
                 }
-                button(layout.prev, bdText("prev"), BdIcons.ChevronLeft, enabled = enabled && offset > 0)
-                button(layout.next, bdText("next"), BdIcons.ChevronRight, enabled = enabled && options.size > layout.rows)
+                button(layout.prev, bdText("prev"), BdIcon.ChevronLeft, enabled = enabled && offset > 0)
+                button(layout.next, bdText("next"), BdIcon.ChevronRight, enabled = enabled && options.size > layout.rows)
             } else if (network != null && craft) {
                 crafting(hoveredCell)
-                button(BdLayout.clear, bdText("clear"), BdIcons.Close, enabled = enabled)
+                button(BdLayout.clear, bdText("clear"), BdIcon.Close, enabled = enabled)
             }
         }
         if (options != null) return

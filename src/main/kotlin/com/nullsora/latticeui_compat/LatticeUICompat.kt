@@ -17,7 +17,8 @@ import net.neoforged.fml.config.ModConfig
 import net.neoforged.bus.api.IEventBus
 import com.nullsora.latticeui_compat.integration.bd.server.BdIntegration
 import com.nullsora.latticeui_compat.integration.bd.shared.BD_MOD
-import com.nullsora.latticeui_compat.integration.bd.shared.BD_VERSION
+import com.nullsora.latticeui_compat.integration.bd.shared.COMPIXEL_MOD
+import com.nullsora.latticeui_compat.integration.bd.shared.BdVersion
 
 @Mod(LatticeUICompat.MODID)
 class LatticeUICompat(modContainer: ModContainer, bus: IEventBus) {
@@ -34,18 +35,29 @@ class LatticeUICompat(modContainer: ModContainer, bus: IEventBus) {
                 { BackpackVersions.installed(mods::getModFileById) },
                 { BackpackIntegration.register() })
         } else LOGGER.info("Sophisticated Backpacks not installed")
-        if (mods.isLoaded(BD_MOD)) {
-            val registrations = listOf(CompatModuleDefinitions.bdStorage, CompatModuleDefinitions.bdCrafting)
-                .map(ModuleRegistries::register)
-            val version = mods.getModContainerById(BD_MOD).orElse(null)?.modInfo?.version?.toString()
-            if (version != BD_VERSION || registrations.any { it !is ModuleRegistrationResult.Registered }) {
-                LOGGER.warn("BD terminal unavailable: expected {}, found {}, registrations {}", BD_VERSION, version, registrations)
-            } else try {
-                BdIntegration.register(bus)
-            } catch (failure: Throwable) {
-                if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
-                LOGGER.warn("BD terminal bridge could not initialize", failure)
-            }
+        if (mods.isLoaded(BD_MOD)) registerBd(bus)
+    }
+
+    private fun registerBd(bus: IEventBus) {
+        val version = BdVersion.installed()
+        if (version == null) {
+            LOGGER.warn("Unsupported Beyond Dimensions {} with CompixelUI {}; skipping BD terminals",
+                BdVersion.versionOf(BD_MOD), BdVersion.versionOf(COMPIXEL_MOD))
+            return
+        }
+        val registrations = listOf(CompatModuleDefinitions.bdStorage, CompatModuleDefinitions.bdCrafting)
+            .map(ModuleRegistries::register)
+        if (registrations.any { it !is ModuleRegistrationResult.Registered }) {
+            LOGGER.warn("BD terminal metadata rejected: {}", registrations)
+            return
+        }
+        try {
+            BdIntegration.register(bus)
+            bdEnabled = true
+            LOGGER.info("BD terminals registered for Beyond Dimensions {} with CompixelUI {}", version.bd, version.compixel)
+        } catch (failure: Throwable) {
+            if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+            LOGGER.warn("BD terminal bridge could not initialize", failure)
         }
     }
 
@@ -72,6 +84,8 @@ class LatticeUICompat(modContainer: ModContainer, bus: IEventBus) {
 
     companion object {
         const val MODID = "latticeui_compat"
+        internal var bdEnabled = false
+            private set
         private val LOGGER = LogUtils.getLogger()
     }
 }

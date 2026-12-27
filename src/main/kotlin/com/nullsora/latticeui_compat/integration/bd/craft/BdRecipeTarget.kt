@@ -26,7 +26,7 @@ internal class BdRecipeTarget(
     override val returnStorage: RecipeMaterialStorage = NetworkMaterials(lease)
     override val originalMaterials = listOf(RecipeMaterialSource { returns })
 
-    // DimensionsCraftMenu.transferRecipe takes from hotbar/main before storage. Result refill
+    // Both native transfers take from hotbar/main before storage. Result refill
     // deliberately has the opposite priority and does not run through recipe transfer.
     override fun materials(recipe: RecipeHolder<CraftingRecipe>) =
         originalMaterials + RecipeMaterialSource.storage(NetworkMaterials(lease, recipe.value()))

@@ -21,13 +21,14 @@
 | 饰品槽与外观切换 | Curios `9.6.1`、`9.6.0` 或 `9.5.1`（均为 `+1.21.1`） | — |
 | 背包库存与升级 | 精妙背包 `3.26.27.2292` 或 `3.26.26.2281` | 精妙核心 `1.5.53.2551`、`1.5.52.2544` 或 `1.5.51.2541` |
 | 保留旧整合包的背包组合 | 精妙背包 `3.26.13.2214` | 仅配精妙核心 `1.5.16.2422` |
-| 网络存储与合成 | 超越维度 `0.8.0` | CompixelUI `0.1.12` |
+| 网络存储与合成 | 超越维度 `0.9.1` | CompixelUI `0.3.4` |
+| 保留旧整合包的超越维度组合 | 超越维度 `0.8.0` | CompixelUI `0.1.12` |
 
 **JEI 只选一个版本**。使用 `19.76.1.484` 时，请另装一个 [MezzConfig](https://modrinth.com/mod/mezzconfig/versions) 的 `mezz_config-1.21.1-neoforge-<版本>-standalone.jar`。MezzConfig GUI 可选，不能代替 MezzConfig。使用 `19.69.0.456` 或不装 JEI 时，附属无需另装配置库。
 
 **精妙背包与核心**均选择 `1.21.1-` 开头的版本，按同一行配对，核对末尾构建号。新安装优先选用新版组合。Curios 和精妙背包可独立安装。上表列出附属启用集成的候选版本；其他版本即使能启动游戏，对应的附属库存也会停用。
 
-**使用超越维度时**，保留 Kotlin for Forge，选择 [CompixelUI 普通发行包](https://github.com/Frostbite-time/CompixelUI/releases/download/v0.1.12/compixel-neoforge-1.21.1-0.1.12.jar)。它已包含运行库，请勿叠装 `with-kotlin` 版、Maven 薄包或单独的 `compixel-runtime-standard`。
+**使用超越维度时**，客户端和服务端都选用表中同一行的组合，并保留 Kotlin for Forge。[超越维度 0.9.1](https://github.com/Frostbite-time/BeyondDimensions/releases/tag/v0.9.1-1.21.1-neoforge) 搭配 [CompixelUI 0.3.4](https://github.com/Frostbite-time/CompixelUI/releases/tag/v0.3.4)，超越维度 0.8.0 搭配 [CompixelUI 0.1.12](https://github.com/Frostbite-time/CompixelUI/releases/download/v0.1.12/compixel-neoforge-1.21.1-0.1.12.jar)。使用普通发行包，已内嵌运行库。请勿叠装 `with-kotlin` 版、Maven 薄包或独立的 Compixel 运行库。
 
 ## 打开模块
 
@@ -96,6 +97,8 @@
 完整验证时，先在本体仓库运行 `fullCheck`，再运行附属的 `fullCheck`。两者都会启动 GameTest 服务端。请先阅读并同意 [Minecraft EULA](https://aka.ms/MinecraftEULA)，在各自的 `run/gameTestServer/eula.txt` 中设置 `eula=true`。
 
 默认开发环境使用 JEI `19.69.0.456`。验证新版时，在附属的 `fullCheck` 或 `runClient` 后加 `-Pjei_version=19.76.1.484`，默认配套 MezzConfig `0.7.1`；追加 `-Pmezz_config_version=0.7.6` 可切换配置库。两版使用同一份附属发布包。
+
+超越维度默认使用 `0.8.0` 和 CompixelUI `0.1.12`。验证新版时，在 `fullCheck` 或 `runClient` 后同时加 `-Pbeyonddimensions_version=0.9.1 -Pcompixel_version=0.3.4`。两套组合使用同一份附属发布包，可独立选择 JEI 版本。
 
 仅在旧版 JEI 环境对照网格修正效果时，将 JEI Improvements 源码放在 `../jei-improvements-1.21.1/`，使用 `runClient -Pwith_jei_improvements=true` 启动。
 
