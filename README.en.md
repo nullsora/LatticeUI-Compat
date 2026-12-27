@@ -9,10 +9,10 @@ Add JEI browsing and bookmarks, Curios accessories, Sophisticated Backpacks, and
 Use **Minecraft 1.21.1 · NeoForge 21.1.264 or later · Java 21**. Curios 9.6.0 and 9.6.1 require **NeoForge 21.1.265 or later**. Place these files in `mods/`. For multiplayer, use the same mods and versions on the client and server.
 
 - `kotlinforforge-5.12.0-all.jar`
-- `latticeui-1.0.0.jar`
-- `latticeui_compat-1.0.0.jar`
+- `latticeui-0.1.0-beta.1.jar`
+- `latticeui_compat-0.1.0-beta.1.jar`
 
-Install the NeoForge versions of the integrations you want. These are development builds. Use matching builds of LatticeUI and LatticeUI Compat, and back up your worlds and configuration before upgrading.
+**One Compat JAR works with both the newer and older versions listed below.** Install only the NeoForge mods you want, one version of each, with dependencies from the same row. Use matching versions of [LatticeUI](https://github.com/nullsora/LatticeUI) and Compat. Back up your worlds and `config/latticeui/` before upgrading these development builds.
 
 | Feature | Mod and version | Additional dependency |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ Each **JEI Browser** window has its own search and page. Leave the search field,
 
 **JEI Bookmarks** shares ingredient and recipe bookmarks with JEI. Drag entries to reorder them and scroll while dragging to change pages. Each layout supports one bookmarks window.
 
-Under **Mods → LatticeUI Compat → Config → JEI native sidebars**, you can hide JEI's own sidebars separately for your inventory and the shared overlay. JEI Improvements is optional.
+Under **Mods → LatticeUI Compat → Config → JEI native sidebars**, you can hide JEI's own sidebars separately for your inventory and the shared overlay. These features work without JEI Improvements, whose fixes target only JEI `19.69.0.456`.
 
 ### Curios Accessories
 
@@ -60,9 +60,11 @@ Hover over a carried backpack and press `V`. If its slot isn't visible, press `V
 
 ### Beyond Dimensions
 
-Add **Dimension Storage** and choose a network you can access through membership or a bound portable terminal. Search by name, ID, or `@mod`; right-click to clear the search. Covered windows keep receiving updates. Minimizing or temporarily hiding a window pauses its subscription. Restoring it checks access again.
+Add **Dimension Storage** and choose a network you can access through membership or a bound portable terminal. Each window can use a different network without changing the main network opened by `O`. Search by name, ID, or `@mod`; right-click to clear the search. Covered windows keep receiving updates. Minimizing or temporarily hiding a window pauses updates until access is checked again on restore. With Beyond Dimensions `0.9.1`, slots and item counts follow its theme colors.
 
-Each layout can have one **Dimension Crafting** window. Your nine input slots are shared across your screens and keep their contents when you switch, minimize, or temporarily hide windows.
+Each layout can have one **Dimension Crafting** window with its own network selection. It shares your nine input slots with the original terminal, even when you switch networks. Other players on the same network have their own grids. When the original terminal controls the grid, craft there.
+
+Minimizing, temporarily hiding a window, or visiting a JEI recipe page keeps ingredients in place. When you close the entire screen normally, your Beyond Dimensions settings determine whether to keep the ingredients or return them to your inventory or network first. Manual crafting and automatic refilling also work without JEI.
 
 ## Fill a recipe from JEI
 
@@ -88,7 +90,7 @@ Use JDK 21. Check out the LatticeUI source at `../latticeui-1.21.1/` so the [Gra
 Run these commands from the add-on repository root. In PowerShell, replace `sh ./gradlew` with `.\gradlew.bat`.
 
 ```sh
-sh ./gradlew build       # Create build/libs/latticeui_compat-1.0.0.jar
+sh ./gradlew build       # Create build/libs/latticeui_compat-0.1.0-beta.1.jar
 sh ./gradlew runClient   # Launch the development client with the integrations
 sh ./gradlew test        # Run the add-on's JUnit tests
 sh ./gradlew fullCheck   # Run the full suite and check the release JAR
